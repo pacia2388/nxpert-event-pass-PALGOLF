@@ -1,0 +1,34 @@
+<div class="rw-frame">
+  <svg
+    viewBox="0 0 200 200"
+    class="rw-svg"
+    role="img"
+    [attr.aria-label]="'Raffle wheel with ' + slices().length + ' entries'"
+  >
+    <g
+      class="rw-disc"
+      [style.transform]="'rotate(' + rotation() + 'deg)'"
+      [style.transition-duration.ms]="spinning() ? duration() : 0"
+      (transitionend)="stopped()"
+    >
+      @for (p of paths(); track $index) {
+        <path [attr.d]="p.d" [attr.fill]="p.color" stroke="#fff" stroke-width="0.6" />
+        @if (p.label) {
+          <text
+            [attr.transform]="p.labelTransform"
+            [attr.text-anchor]="paths().length === 1 ? 'middle' : 'end'"
+            dominant-baseline="middle"
+            class="rw-label"
+            [class.rw-small]="paths().length > 20"
+          >
+            {{ p.label }}
+          </text>
+        }
+      } @empty {
+        <circle cx="100" cy="100" r="98" class="rw-empty" />
+      }
+    </g>
+    <circle cx="100" cy="100" r="13" class="rw-hub" />
+  </svg>
+  <span class="rw-pointer" aria-hidden="true"></span>
+</div>

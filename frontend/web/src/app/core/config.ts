@@ -49,6 +49,7 @@ export const MENU_IDS = [
   'teams',
   'myTeam',
   'voucher',
+  'activities',
 ] as const;
 export type MenuId = (typeof MENU_IDS)[number];
 

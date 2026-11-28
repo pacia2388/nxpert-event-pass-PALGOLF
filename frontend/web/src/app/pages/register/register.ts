@@ -13,6 +13,8 @@ import { ToastService } from '../../core/toast.service';
 import { AuthService, RegisterBody } from '../../core/auth.service';
 import { ApiService } from '../../core/api.service';
 import { MatDatepickerModule } from '@angular/material/datepicker';
+import { MatSelectModule } from '@angular/material/select';
+import { UserFieldsService } from '../../core/user-fields.service';
 import { BIRTHDATE_MIN, birthdateMax, isValidBirthdate, toIsoDate } from '../../shared/birthdate';
 import { PasswordRuleDirective } from '../../shared/password-rule.directive';
 import { PasswordRequirementsComponent } from '../../shared/password-requirements/password-requirements';
@@ -29,6 +31,7 @@ import { PasswordRequirementsComponent } from '../../shared/password-requirement
     MatFormFieldModule,
     MatInputModule,
     MatDatepickerModule,
+    MatSelectModule,
     MatButtonModule,
     MatIconModule,
     MatProgressBarModule,
@@ -42,6 +45,7 @@ export class RegisterComponent implements OnInit {
   private toast = inject(ToastService);
   private cdr = inject(ChangeDetectorRef);
   private api = inject(ApiService);
+  protected userFields = inject(UserFieldsService);
 
   /** Token from a team registration link (?team=): completes the account the Captain created. */
   readonly teamToken = this.route.snapshot.queryParamMap.get('team');
@@ -56,6 +60,7 @@ export class RegisterComponent implements OnInit {
   level = '';
   email = '';
   password = '';
+  gender = '';
   phone: string | null = null; // "+<code><number>" from the phone field (optional)
   protected countries = inject(PhoneCountryService);
   organization = '';
@@ -149,6 +154,7 @@ export class RegisterComponent implements OnInit {
       organization: this.organization || undefined,
       photo: this.photo,
       birthdate: toIsoDate(this.birthdate)!,
+      gender: this.userFields.genderEnabled() ? this.gender || null : null,
     };
     (this.teamToken
       ? this.auth.completeTeamRegistration(this.teamToken, body)

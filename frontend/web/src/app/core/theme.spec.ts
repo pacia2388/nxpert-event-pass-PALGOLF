@@ -141,16 +141,16 @@ describe('theme', () => {
     );
   });
 
-  it('starts in the PALGOLF look, named from appSettings.json, when the theme file cannot be read', async () => {
+  it('starts in the NXPass look, named from appSettings.json, when the theme file cannot be read', async () => {
     serve(new TypeError('Failed to fetch'));
     await loadAppSettings();
     BRANDING.appName = 'Demo Cup';
-    document.title = 'NXPass';
+    document.title = 'PAL GOLF';
 
     await expect(loadTheme()).resolves.toBeUndefined();
 
-    expect(document.documentElement.style.getPropertyValue('--pg-blue')).toBe('#0f5fb8');
-    expect(ACTIVE_THEME.current.name).toBe('PALGOLF');
+    expect(document.documentElement.style.getPropertyValue('--pg-blue')).toBe('#0d9488');
+    expect(ACTIVE_THEME.current.name).toBe('NXPass');
     expect(ACTIVE_THEME.current.source).toBe('default');
     expect(document.title).toBe('Demo Cup');
   });

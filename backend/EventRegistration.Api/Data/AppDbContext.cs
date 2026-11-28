@@ -31,6 +31,11 @@ public class AppDbContext : DbContext
     public DbSet<Team> Teams => Set<Team>();
     public DbSet<TeamMember> TeamMembers => Set<TeamMember>();
     public DbSet<Voucher> Vouchers => Set<Voucher>();
+    public DbSet<Activity> Activities => Set<Activity>();
+    public DbSet<ActivityParticipant> ActivityParticipants => Set<ActivityParticipant>();
+    public DbSet<RafflePrize> RafflePrizes => Set<RafflePrize>();
+    public DbSet<RaffleDraw> RaffleDraws => Set<RaffleDraw>();
+    public DbSet<NominationVote> NominationVotes => Set<NominationVote>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -207,5 +212,31 @@ public class AppDbContext : DbContext
             .Property(f => f.CreatedAt)
             .HasDefaultValueSql("GETUTCDATE()")
             .ValueGeneratedOnAdd();
+
+        // Activities: everything cascades from the activity only. Links between its own rows are
+        // NoAction (SQL Server refuses a second cascade path); removing a participant deletes its
+        // votes in code. RaffleDraw keeps plain ParticipantId / PrizeId (no FK): it is a record.
+        b.Entity<Activity>().Property(a => a.CreatedAt).HasDefaultValueSql("GETUTCDATE()").ValueGeneratedOnAdd();
+        b.Entity<ActivityParticipant>().HasOne(p => p.Activity).WithMany(a => a.Participants)
+            .HasForeignKey(p => p.ActivityId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ActivityParticipant>().HasOne(p => p.User).WithMany()
+            .HasForeignKey(p => p.UserId).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<ActivityParticipant>().HasIndex(p => new { p.ActivityId, p.Email }).IsUnique();
+        b.Entity<ActivityParticipant>().HasIndex(p => p.Token).IsUnique();
+        b.Entity<RafflePrize>().HasOne(p => p.Activity).WithMany(a => a.Prizes)
+            .HasForeignKey(p => p.ActivityId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<RaffleDraw>().HasOne(d => d.Activity).WithMany()
+            .HasForeignKey(d => d.ActivityId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<RaffleDraw>().HasIndex(d => new { d.ActivityId, d.DrawnAt });
+        b.Entity<RaffleDraw>().Property(d => d.DrawnAt).HasDefaultValueSql("GETUTCDATE()").ValueGeneratedOnAdd();
+        b.Entity<NominationVote>().HasOne(v => v.Activity).WithMany()
+            .HasForeignKey(v => v.ActivityId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<NominationVote>().HasOne<ActivityParticipant>().WithMany()
+            .HasForeignKey(v => v.VoterParticipantId).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<NominationVote>().HasOne<ActivityParticipant>().WithMany()
+            .HasForeignKey(v => v.NomineeParticipantId).OnDelete(DeleteBehavior.NoAction);
+        b.Entity<NominationVote>().HasIndex(v => new { v.VoterParticipantId, v.NomineeParticipantId }).IsUnique();
+        b.Entity<NominationVote>().HasIndex(v => new { v.ActivityId, v.NomineeParticipantId });
+        b.Entity<NominationVote>().Property(v => v.CreatedAt).HasDefaultValueSql("GETUTCDATE()").ValueGeneratedOnAdd();
     }
 }

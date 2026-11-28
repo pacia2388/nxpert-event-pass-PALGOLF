@@ -24,6 +24,7 @@ export interface RegisterBody {
   organization?: string;
   photo?: string | null;
   birthdate: string; // yyyy-MM-dd
+  gender?: string | null;
 }
 
 @Injectable({ providedIn: 'root' })

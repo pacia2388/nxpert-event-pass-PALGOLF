@@ -38,13 +38,13 @@ public class BrandingTests
     }
 
     [Fact]
-    public void Emails_wear_PAL_blue_not_the_old_teal()
+    public void Emails_without_a_theme_file_wear_the_NXPass_teal()
     {
         var html = EmailTemplates.TeamRegistrationNotice("Mia Santos", "Eagles", "Leo Cruz",
             "https://example.com/register", 7);
 
-        Assert.Contains("#0f5fb8", html);
-        Assert.DoesNotContain("#0d9488", html);
+        Assert.Contains("#0d9488", html);
+        Assert.DoesNotContain("#0f5fb8", html);
     }
 
     [Fact]

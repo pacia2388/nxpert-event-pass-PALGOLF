@@ -69,16 +69,17 @@ public class EmailRetryDispatcher(AppDbContext db, PassService pass, EmailSender
     // Rebuilds and sends the email. Returns a reason instead when the message no longer applies.
     private async Task<(DeliveryResult Result, string? Skip)> SendAsync(EmailRetry row)
     {
+        // A saved email is sent as is, whatever its kind: a late Viber failure of a feedback or
+        // nomination link has no registration to rebuild the email from.
+        if (row.EmailFile is not null)
+        {
+            var saved = await files.LoadAsync(row.EmailFile);
+            if (saved is null)
+                return (DeliveryResult.Failed, "The saved email file is missing.");
+            return (await email.SendMimeAsync(saved), null);
+        }
         if (row.Kind == EmailRetryKinds.Message)
         {
-            if (row.EmailFile is not null)
-            {
-                var saved = await files.LoadAsync(row.EmailFile);
-                if (saved is null)
-                    return (DeliveryResult.Failed, "The saved email file is missing.");
-                return (await email.SendMimeAsync(saved), null);
-            }
-
             // Rows queued before emails were saved as files.
             var message = JsonSerializer.Deserialize<QueuedEmail>(row.SnapshotJson ?? "null");
             if (message is null)

@@ -1,0 +1,163 @@
+// Same shell as the public feedback page.
+.nm-shell {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 24px 16px;
+  background: var(--pg-wash, #f6f8fb);
+}
+
+.nm-card {
+  width: min(600px, 100%);
+  padding: 28px 26px;
+  border-radius: 16px;
+}
+
+.nm-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 24px 8px;
+
+  h1 {
+    margin: 8px 0 0;
+    font-size: 22px;
+  }
+}
+
+.nm-icon {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  font-size: 28px;
+  line-height: 48px;
+  text-align: center;
+  border-radius: 14px;
+  background: var(--pg-tint);
+  color: var(--pg-blue);
+}
+
+.nm-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+
+  h1 {
+    margin: 0;
+    font-size: 22px;
+    overflow-wrap: anywhere;
+  }
+  p {
+    margin: 2px 0 0;
+  }
+}
+
+.nm-note {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--pg-tint-soft);
+  color: var(--pg-ink);
+  font-size: 13px;
+}
+
+.nm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.nm-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--mat-sys-outline-variant, #ddd);
+  border-radius: 12px;
+}
+
+.nm-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+
+  & + .nm-row {
+    border-top: 1px solid var(--mat-sys-outline-variant, #eee);
+  }
+  &.on {
+    background: var(--pg-tint-soft, var(--pg-tint));
+  }
+}
+
+.nm-photo-btn {
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--pg-blue);
+    outline-offset: 2px;
+  }
+}
+
+.nm-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+
+  mat-icon {
+    flex: none;
+    color: var(--pg-blue);
+  }
+  &:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--pg-blue);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+}
+
+.nm-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nm-error {
+  color: var(--mat-sys-error, #b3261e);
+}
+
+.nm-submit {
+  width: 100%;
+  margin-top: 16px;
+}
+
+.muted {
+  color: var(--pg-ink-soft);
+}
+
+@media (max-width: 480px) {
+  .nm-card {
+    padding: 20px 14px;
+  }
+}

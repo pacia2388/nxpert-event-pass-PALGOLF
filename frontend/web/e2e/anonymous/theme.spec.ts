@@ -53,7 +53,7 @@ test.describe('theme', () => {
     );
   });
 
-  test('when the theme file cannot be loaded the app still starts in PALGOLF', async ({ page }) => {
+  test('when the theme file cannot be loaded the app still starts in NXPass', async ({ page }) => {
     await page.route(THEME_FILES, (route) => route.fulfill({ status: 500 }));
 
     await page.goto('/login');
@@ -61,8 +61,9 @@ test.describe('theme', () => {
     await expect(page.getByLabel('Username or email')).toBeVisible();
     await expect(page.locator('.login-poster img')).toHaveAttribute(
       'src',
-      'themes/palgolf/login-poster.jpg',
+      'themes/nxpass/logo.png',
     );
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'nxpass');
   });
 
   test('a slow API never changes the look', async ({ page }) => {

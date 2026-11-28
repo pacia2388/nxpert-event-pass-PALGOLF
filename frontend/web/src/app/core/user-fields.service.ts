@@ -6,7 +6,7 @@ import { API_BASE } from './config';
 
 /** One optional user field from the server's user-fields.json. */
 export interface UserFieldDto {
-  name: 'Department' | 'JobRole';
+  name: 'Department' | 'JobRole' | 'Gender';
   label: string;
   enabled: boolean;
   maxLength: number;
@@ -32,6 +32,9 @@ export class UserFieldsService {
   );
   readonly jobRoleEnabled = computed(
     () => this.list().find((f) => f.name === 'JobRole')?.enabled ?? false,
+  );
+  readonly genderEnabled = computed(
+    () => this.list().find((f) => f.name === 'Gender')?.enabled ?? false,
   );
   readonly departmentMax = computed(
     () => this.list().find((f) => f.name === 'Department')?.maxLength ?? 100,

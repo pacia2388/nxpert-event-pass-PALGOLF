@@ -5,7 +5,7 @@ using Microsoft.Extensions.Options;
 
 namespace EventRegistration.Api.Tests;
 
-// Department / Job role are optional and off by default; a disabled field is ignored and never
+// Department / Job role / Gender are optional and off by default; a disabled field is ignored and never
 // shown, an enabled one is trimmed and length-checked, and an edit applies without a restart.
 public class UserFieldCatalogTests
 {
@@ -16,11 +16,12 @@ public class UserFieldCatalogTests
         public IDisposable? OnChange(Action<UserFieldOptions, string?> listener) => null;
     }
 
-    private static UserFieldCatalog Catalog(bool department = false, bool jobRole = false) =>
+    private static UserFieldCatalog Catalog(bool department = false, bool jobRole = false, bool gender = false) =>
         new(new MutableOptions(new UserFieldOptions
         {
             Department = new UserFieldToggle { Enabled = department },
             JobRole = new UserFieldToggle { Enabled = jobRole },
+            Gender = new UserFieldToggle { Enabled = gender },
         }));
 
     [Fact]
@@ -34,7 +35,24 @@ public class UserFieldCatalogTests
         Assert.Null(departmentError);
         Assert.Null(catalog.CleanJobRole("Analyst", out var jobRoleError));
         Assert.Null(jobRoleError);
+        Assert.False(catalog.GenderEnabled);
+        Assert.Null(catalog.CleanGender("Female", out var genderError));
+        Assert.Null(genderError);
         Assert.All(catalog.List(), f => Assert.False(f.Enabled));
+    }
+
+    [Fact]
+    public void Gender_accepts_male_or_female_ignoring_case_and_saves_it_as_listed()
+    {
+        var catalog = Catalog(gender: true);
+
+        Assert.Equal("Female", catalog.CleanGender(" female ", out var error));
+        Assert.Null(error);
+        Assert.Equal("Male", catalog.CleanGender("MALE", out _));
+        Assert.Null(catalog.CleanGender("  ", out error)); // blank = not given
+        Assert.Null(error);
+        Assert.Null(catalog.CleanGender("Other", out error));
+        Assert.Equal("Gender must be Male or Female.", error);
     }
 
     [Fact]
@@ -101,14 +119,16 @@ public class UserFieldDisabledTests(ApiFixture api)
             canConfirmRegistrations = false,
             department = "Finance",
             jobRole = "Analyst",
+            gender = "Female",
         });
         created.EnsureSuccessStatusCode();
         var user = (await created.Content.ReadFromJsonAsync<UserFieldBody>())!;
 
         Assert.Null(user.Department);
         Assert.Null(user.JobRole);
+        Assert.Null(user.Gender);
     }
 
     private sealed record FieldBody(string Name, bool Enabled);
-    private sealed record UserFieldBody(string? Department, string? JobRole);
+    private sealed record UserFieldBody(string? Department, string? JobRole, string? Gender);
 }

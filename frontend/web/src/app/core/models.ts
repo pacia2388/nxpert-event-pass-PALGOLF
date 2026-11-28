@@ -44,6 +44,7 @@ export interface UserDto {
   /** Optional install fields (user-fields.json); null while switched off. */
   department?: string | null;
   jobRole?: string | null;
+  gender?: string | null;
 }
 
 // ---- Teams ----
@@ -272,6 +273,7 @@ export interface UserImportRow {
   birthdate?: string | null;
   department?: string | null;
   jobRole?: string | null;
+  gender?: string | null;
 }
 export interface UserImportError {
   row: number;
@@ -307,6 +309,7 @@ export interface AdminUserUpsert {
   birthdate: string | null; // yyyy-MM-dd
   department?: string | null;
   jobRole?: string | null;
+  gender?: string | null;
 }
 
 export interface VerifyEmailResult {
@@ -331,6 +334,7 @@ export interface ProfileDto {
   birthdate: string | null; // yyyy-MM-dd
   department?: string | null;
   jobRole?: string | null;
+  gender?: string | null;
 }
 
 export interface ProfileUpdate {
@@ -350,6 +354,7 @@ export interface ProfileUpdate {
   birthdate: string | null; // yyyy-MM-dd
   department?: string | null;
   jobRole?: string | null;
+  gender?: string | null;
 }
 
 export interface InviteResolveResult {
@@ -1056,4 +1061,122 @@ export interface Voucher {
   fullName: string;
   ticketNumber: string;
   createdAt: string;
+}
+
+// ---- Activities (admin): raffles and nominations ----
+export type ActivityKind = 'Raffle' | 'Nomination';
+export type ActivityStatus = 'Draft' | 'Open' | 'Closed';
+export type Gender = 'Male' | 'Female';
+
+export interface ActivityListItem {
+  id: number;
+  kind: ActivityKind;
+  title: string;
+  status: ActivityStatus;
+  participantCount: number;
+  createdAt: string;
+}
+export interface RafflePrize {
+  id: number;
+  name: string;
+  quantity: number;
+  awarded: number;
+}
+export interface Activity {
+  id: number;
+  kind: ActivityKind;
+  title: string;
+  status: ActivityStatus;
+  wheelCount: number;
+  maxPicks: number;
+  places: number;
+  createdAt: string;
+  prizes: RafflePrize[];
+}
+export interface ActivityUpdate {
+  title: string;
+  wheelCount?: number;
+  maxPicks?: number;
+  places?: number;
+}
+/** One person in an activity's pool. Photos come separately (activityPhotos). */
+export interface ActivityParticipant {
+  id: number;
+  userId: number | null;
+  name: string;
+  email: string;
+  gender: Gender | null;
+  hasPhoto: boolean;
+  external: boolean;
+  entries: number;
+  inviteStatus: 'Pending' | 'Sending' | 'Sent' | 'Failed';
+  sentAt: string | null;
+  submittedAt: string | null;
+  /** Raffle: won at least once; stays on the list (0 entries = off the wheel). */
+  hasWon: boolean;
+}
+export interface ParticipantAddResult {
+  added: number;
+  skipped: number;
+  notFound: string[];
+}
+export interface ExternalParticipantRequest {
+  name: string;
+  email: string;
+  gender: Gender | null;
+  photo: string | null;
+}
+export interface RaffleWinner {
+  drawId: number;
+  participantId: number | null;
+  name: string;
+  email: string;
+  photoUrl: string | null;
+  gender: Gender | null;
+  wheelIndex: number;
+  prizeName: string | null;
+}
+export interface RaffleSpinResult {
+  spinId: string;
+  winners: RaffleWinner[];
+}
+export interface RaffleDraw {
+  id: number;
+  spinId: string;
+  wheelIndex: number;
+  participantId: number | null;
+  winnerName: string;
+  winnerEmail: string;
+  prizeName: string | null;
+  drawnAt: string;
+}
+/** Live board place: the nominee is hidden behind an alias while voting is open. */
+export interface NominationLivePlace {
+  place: number;
+  alias: string;
+  gender: Gender | null;
+  votes: number;
+}
+export interface NominationLive {
+  status: ActivityStatus;
+  submitted: number;
+  total: number;
+  places: NominationLivePlace[];
+}
+export interface NominationResultPlace {
+  place: number;
+  participantId: number;
+  name: string;
+  gender: Gender | null;
+  photoUrl: string | null;
+  votes: number;
+}
+/** The public ballot (personal link). Nominees are empty unless status is Open. */
+export interface PublicNomination {
+  title: string;
+  status: ActivityStatus;
+  maxPicks: number;
+  nominees: { id: number; name: string; hasPhoto: boolean }[];
+  myPicks: number[];
+  submitted: boolean;
 }

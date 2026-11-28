@@ -1,0 +1,268 @@
+<div class="rp-shell">
+  <header class="rp-head">
+    <mat-icon class="rp-logo">casino</mat-icon>
+    <h1>{{ activity()?.title ?? 'Raffle' }}</h1>
+    <span class="rp-spacer"></span>
+    <button
+      mat-icon-button
+      type="button"
+      mat-dialog-close
+      aria-label="Leave full screen"
+      matTooltip="Close"
+      [disabled]="spinning()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </header>
+
+  @if (activity(); as a) {
+    <div class="rp-body">
+      <section class="rp-stage">
+        <div class="rp-wheels" [attr.data-count]="a.wheelCount">
+          @for (i of wheelIndexes(); track i) {
+            <app-raffle-wheel [slices]="slices()" />
+          }
+        </div>
+      </section>
+
+      <aside class="rp-side">
+        <div class="rp-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            class="rp-tab"
+            [class.on]="sideTab() === 'prizes'"
+            [attr.aria-selected]="sideTab() === 'prizes'"
+            (click)="sideTab.set('prizes')"
+          >
+            <mat-icon>emoji_events</mat-icon> Prizes
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="rp-tab"
+            [class.on]="sideTab() === 'winners'"
+            [attr.aria-selected]="sideTab() === 'winners'"
+            (click)="sideTab.set('winners')"
+          >
+            <mat-icon>military_tech</mat-icon> Winners
+            @if (draws().length) {
+              <span class="rp-count">{{ draws().length }}</span>
+            }
+          </button>
+        </div>
+
+        @if (sideTab() === 'prizes') {
+          <div class="rp-list" role="radiogroup" aria-label="Prize for this spin">
+            @for (p of a.prizes; track p.id) {
+              <button
+                type="button"
+                role="radio"
+                class="rp-prize"
+                [class.on]="prizeId() === p.id"
+                [attr.aria-checked]="prizeId() === p.id"
+                [disabled]="spinning() || left(p) < a.wheelCount"
+                (click)="prizeId.set(p.id)"
+              >
+                <mat-icon>emoji_events</mat-icon>
+                <span class="rp-prize-name">{{ p.name }}</span>
+                <span class="rp-left">{{ left(p) }} left</span>
+              </button>
+            }
+            <button
+              type="button"
+              role="radio"
+              class="rp-prize"
+              [class.on]="prizeId() === 0"
+              [attr.aria-checked]="prizeId() === 0"
+              [disabled]="spinning()"
+              (click)="prizeId.set(0)"
+            >
+              <mat-icon>casino</mat-icon>
+              <span class="rp-prize-name">No prize</span>
+            </button>
+          </div>
+          @if (a.wheelCount > 1) {
+            <p class="rp-note">
+              {{ a.wheelCount }} wheels, {{ a.wheelCount }} different winners per spin.
+            </p>
+          }
+        } @else {
+          <div class="rp-list" role="list" aria-label="Winners">
+            @for (d of draws(); track d.id) {
+              <div class="rp-draw" role="listitem">
+                <mat-icon>military_tech</mat-icon>
+                <span class="rp-draw-who">
+                  <strong>{{ d.winnerName }}</strong>
+                  <span>{{ d.prizeName || 'No prize' }} · {{ d.drawnAt | date: 'h:mm a' }}</span>
+                </span>
+              </div>
+            } @empty {
+              <p class="rp-note">No winners yet.</p>
+            }
+          </div>
+        }
+
+        <div class="rp-wheels-count" aria-label="Wheels">
+          <span>Wheels</span>
+          <button
+            mat-icon-button
+            type="button"
+            class="rp-sec"
+            aria-label="One wheel less"
+            matTooltip="One wheel less"
+            (click)="setWheels(a.wheelCount - 1)"
+            [disabled]="spinning() || a.wheelCount <= 1"
+          >
+            <mat-icon>remove</mat-icon>
+          </button>
+          <strong>{{ a.wheelCount }}</strong>
+          <button
+            mat-icon-button
+            type="button"
+            class="rp-sec"
+            aria-label="One wheel more"
+            matTooltip="One wheel more"
+            (click)="setWheels(a.wheelCount + 1)"
+            [disabled]="spinning() || a.wheelCount >= maxWheels"
+          >
+            <mat-icon>add</mat-icon>
+          </button>
+        </div>
+
+        <div class="rp-spin-row">
+          <button
+            mat-icon-button
+            type="button"
+            class="rp-sec"
+            aria-label="Spin one second shorter"
+            matTooltip="1 second shorter"
+            (click)="changeSeconds(-1)"
+            [disabled]="spinning() || seconds() <= minSeconds"
+          >
+            <mat-icon>remove</mat-icon>
+          </button>
+          <button
+            mat-flat-button
+            type="button"
+            class="rp-spin"
+            (click)="spin()"
+            [disabled]="spinning() || !!blocked()"
+          >
+            <span class="rp-spin-label">
+              <mat-icon>autorenew</mat-icon> {{ spinning() ? 'Spinning…' : 'Spin' }}
+            </span>
+            <span class="rp-spin-time">{{ seconds() }} seconds</span>
+          </button>
+          <button
+            mat-icon-button
+            type="button"
+            class="rp-sec"
+            aria-label="Spin one second longer"
+            matTooltip="1 second longer"
+            (click)="changeSeconds(1)"
+            [disabled]="spinning() || seconds() >= maxSeconds"
+          >
+            <mat-icon>add</mat-icon>
+          </button>
+        </div>
+        @if (blocked(); as why) {
+          <p class="rp-note">{{ why }}</p>
+        }
+      </aside>
+    </div>
+  } @else {
+    <div class="rp-loading"><mat-spinner diameter="48" /></div>
+  }
+
+  @if (reveal(); as r) {
+    <div
+      class="rp-reveal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rp-reveal-title"
+      cdkTrapFocus
+      cdkTrapFocusAutoCapture
+      (keydown.escape)="closeReveal($event)"
+    >
+      <app-fireworks />
+      <div class="rp-reveal-body">
+        <h2 id="rp-reveal-title" class="rp-reveal-title">
+          <mat-icon>celebration</mat-icon>
+          {{ r.winners.length > 1 ? 'We have winners!' : 'We have a winner!' }}
+          <mat-icon>celebration</mat-icon>
+        </h2>
+        <div class="rp-winners" [attr.data-count]="r.winners.length">
+          @for (w of r.winners; track w.drawId; let i = $index) {
+            <div class="rp-winner" [style.animation-delay.ms]="i * 180">
+              <div class="rp-glow">
+                <app-avatar
+                  [name]="w.name"
+                  [photo]="w.photoUrl"
+                  [size]="r.winners.length > 2 ? 112 : 150"
+                />
+              </div>
+              <p class="rp-congrats">Congratulations!</p>
+              <p class="rp-winner-name">{{ w.name }}</p>
+              <p class="rp-winner-prize">
+                @if (w.prizeName) {
+                  has won <strong>{{ w.prizeName }}</strong>
+                } @else {
+                  is our lucky winner!
+                }
+              </p>
+              <p class="rp-winner-note">
+                {{
+                  w.prizeName
+                    ? 'Well done, and enjoy your prize! Please see the organizer to claim it.'
+                    : 'Well done, and thank you for joining the raffle!'
+                }}
+              </p>
+              @if (r.done[w.drawId]; as what) {
+                <p class="rp-done">
+                  <mat-icon>check</mat-icon>
+                  {{ what === 'all' ? 'Removed from the wheel.' : 'One entry removed.' }}
+                </p>
+              } @else if (w.participantId && entriesOf(r, w) > 0) {
+                <div class="rp-winner-actions">
+                  @if (entriesOf(r, w) > 1) {
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [disabled]="r.busy === w.drawId"
+                      (click)="removeEntries(w, false)"
+                    >
+                      <mat-icon>exposure_neg_1</mat-icon> Remove 1 entry
+                    </button>
+                  }
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    [disabled]="r.busy === w.drawId"
+                    (click)="removeEntries(w, true)"
+                  >
+                    <mat-icon>person_remove</mat-icon>
+                    {{
+                      entriesOf(r, w) > 1
+                        ? 'Remove all ' + entriesOf(r, w) + ' entries'
+                        : 'Remove entry'
+                    }}
+                  </button>
+                </div>
+              }
+            </div>
+          }
+        </div>
+        <button
+          mat-flat-button
+          type="button"
+          class="rp-reveal-close"
+          (click)="closeReveal()"
+          cdkFocusInitial
+        >
+          Close
+        </button>
+      </div>
+    </div>
+  }
+</div>

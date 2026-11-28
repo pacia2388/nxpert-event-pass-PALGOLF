@@ -11,7 +11,7 @@ public sealed record ResolvedTheme(ThemeDefinition Theme, bool Customised, IRead
 /// <summary>
 /// Turns a theme file into a full theme: <c>base</c> picks a built-in theme and every other key
 /// overrides one value of it. Invalid values are dropped with a warning; nothing here ever throws,
-/// so a broken file can never stop the app (it falls back to PALGOLF).
+/// so a broken file can never stop the app (it falls back to NXPass).
 /// </summary>
 public static partial class ThemeResolver
 {
@@ -75,7 +75,7 @@ public static partial class ThemeResolver
     {
         var warnings = new List<string>();
         if (string.IsNullOrWhiteSpace(json))
-            return new(BuiltInThemes.PalGolf, false, warnings);
+            return new(BuiltInThemes.Fallback, false, warnings);
 
         JsonNode? root;
         try
@@ -84,13 +84,13 @@ public static partial class ThemeResolver
         }
         catch (JsonException ex)
         {
-            warnings.Add($"not valid JSON ({ex.Message}); using {BuiltInThemes.PalGolfName}.");
-            return new(BuiltInThemes.PalGolf, false, warnings);
+            warnings.Add($"not valid JSON ({ex.Message}); using {BuiltInThemes.NxPassName}.");
+            return new(BuiltInThemes.Fallback, false, warnings);
         }
         if (root is not JsonObject file)
         {
-            warnings.Add($"must be a JSON object; using {BuiltInThemes.PalGolfName}.");
-            return new(BuiltInThemes.PalGolf, false, warnings);
+            warnings.Add($"must be a JSON object; using {BuiltInThemes.NxPassName}.");
+            return new(BuiltInThemes.Fallback, false, warnings);
         }
 
         var baseName = file["base"] is JsonValue b && b.TryGetValue<string>(out var s) ? s : null;

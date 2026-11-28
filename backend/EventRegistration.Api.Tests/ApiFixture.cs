@@ -34,7 +34,7 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly string _database = $"EventPassTests_{Guid.NewGuid():N}";
 
     /// <summary>
-    /// The theme file every test host reads (not created: no file means the default PALGOLF theme).
+    /// The theme file every test host reads (not created: no file means the default NXPass theme).
     /// One per run: the API keeps the theme path in static state, shared by all hosts in the process.
     /// Theme tests write it and delete it when done.
     /// </summary>
@@ -105,15 +105,19 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("App:MailQueueDir", MailQueueDir);
         builder.UseSetting("App:MailOutgoingDir", MailOutgoingDir);
         builder.UseSetting("theme", ThemeFile);
-        // user-fields.json is per installation; tests run with both optional fields off (the default).
+        // user-fields.json is per installation; tests run with every optional field off (the default).
         // Added here, not with UseSetting, so it wins over the json file Program.cs adds later.
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["UserFields:Department:Enabled"] = "false",
             ["UserFields:JobRole:Enabled"] = "false",
+            ["UserFields:Gender:Enabled"] = "false",
         }));
         builder.ConfigureTestServices(services =>
         {
+            // No Windows Event Log from tests: writing to it needs rights Test Explorer may not have.
+            foreach (var d in services.Where(d => d.ImplementationType == typeof(Microsoft.Extensions.Logging.EventLog.EventLogLoggerProvider)).ToList())
+                services.Remove(d);
             // The background mail schedulers have nothing to do in a test run.
             var schedulers = services
                 .Where(d => d.ServiceType == typeof(IHostedService)

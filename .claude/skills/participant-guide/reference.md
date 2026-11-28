@@ -40,6 +40,7 @@ To create an account, choose **Create a participant account** and fill in:
 - **Email** and **password** (at least 8 characters, with a letter, a number and a symbol; a
   checklist under the field ticks each rule as you type)
 - **Phone** (optional) and **chapter**
+- **Gender** (optional; Male / Female; only when the organizer turns it on)
 - **Profile photo** (optional) — **Add photo**; shown on the welcome screen when you check in.
   Facial registration for face check-in is separate: the captured face is used only for
   recognition and is never shown on the screen or pass.
@@ -174,7 +175,8 @@ You can change your answers to an event's questions until you check in or the ev
 **My Account** lets you update your **profile photo**, **face recognition** (**Register face** /
 **Re-capture face** / **Remove face** — the welcome screen always shows the photo you uploaded,
 not the face capture), **name**, **ID No.**, **Designation**, **birthdate**
-(required — accounts without one must add it before saving), **chapter**,
+(required — accounts without one must add it before saving), **chapter**, **Department** / **Job role** / **Gender** (optional; only when the organizer turns
+them on),
 **Send my pass via** (Email or Viber — a phone is needed for Viber), and **change your password**
 (current password required; the new one needs at least 8 characters with a letter, a number and a symbol,
 and can't be your email — the checklist under the field ticks each rule as you type). To change your email, contact an administrator.
@@ -207,6 +209,21 @@ The voucher shows your full name, the ticket number, a QR code, the voucher numb
 when it was generated. **Each airline ticket number can be used for one voucher only** — if it
 was already used (by anyone), Generate shows *"This airline ticket number already has a
 voucher."*
+
+---
+
+## 10. Nomination vote (personal link)
+
+An organizer can send you a personal **nomination link** (Viber, SMS or email). Open it, no
+sign-in needed:
+
+1. The page shows the nomination's title and how many people you may choose. Names only at first:
+   tap a person's picture to show their photo, or switch on **Show all photos**.
+2. Tap names to choose (you can't choose yourself). With one pick, tapping another name swaps it.
+3. Tap **Submit my vote**. While voting is open you can come back with the same link and
+   **Update my vote**; the new choice replaces the old one.
+
+Once the organizer closes voting the link shows *"This nomination is no longer available."*
 
 ---
 

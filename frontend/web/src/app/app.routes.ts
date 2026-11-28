@@ -45,6 +45,11 @@ export const routes: Routes = [
       import('./pages/event-feedback/event-feedback').then((m) => m.EventFeedbackComponent),
   },
   {
+    // Public personal link: vote in a nomination.
+    path: 'nomination/:token',
+    loadComponent: () => import('./pages/nomination/nomination').then((m) => m.NominationComponent),
+  },
+  {
     path: 'r/:token',
     loadComponent: () =>
       import('./pages/registration-edit/registration-edit').then(
@@ -96,6 +101,13 @@ export const routes: Routes = [
     path: 'admin/users',
     canActivate: [menuGuard('users'), adminGuard],
     loadComponent: () => import('./pages/admin/users/users').then((m) => m.UsersComponent),
+  },
+  {
+    // Raffles and nominations (tabs).
+    path: 'admin/activities',
+    canActivate: [menuGuard('activities'), adminGuard],
+    loadComponent: () =>
+      import('./pages/admin/activities/activities').then((m) => m.ActivitiesComponent),
   },
   {
     path: 'admin/teams',

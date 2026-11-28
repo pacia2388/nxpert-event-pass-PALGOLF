@@ -60,6 +60,8 @@ public class AuthController : ControllerBase
 
         var photoError = ValidatePhoto(req.Photo);
         if (photoError is not null) return BadRequest(new { message = photoError });
+        var gender = _userFields.CleanGender(req.Gender, out var genderError);
+        if (genderError is not null) return BadRequest(new { message = genderError });
 
         // Compose the display name: "First M. Last" (middle initial optional).
         var firstName = req.FirstName.Trim();
@@ -88,6 +90,7 @@ public class AuthController : ControllerBase
             Phone = signUpPhone,
             Organization = req.Organization,
             Birthdate = req.Birthdate,
+            Gender = gender,
             CompanyId = 1,
             EmailVerified = !RequireVerification,
             EmailVerificationToken = RequireVerification ? Guid.NewGuid() : null,
@@ -148,6 +151,8 @@ public class AuthController : ControllerBase
             return BadRequest(new { message = error });
         var photoError = ValidatePhoto(req.Photo);
         if (photoError is not null) return BadRequest(new { message = photoError });
+        var gender = _userFields.CleanGender(req.Gender, out var genderError);
+        if (genderError is not null) return BadRequest(new { message = genderError });
 
         var first = req.FirstName.Trim();
         var last = req.LastName.Trim();
@@ -159,6 +164,7 @@ public class AuthController : ControllerBase
         u.SenateNo = req.SenateNo.Trim();
         u.Level = req.Level!.Trim();
         u.Birthdate = req.Birthdate;
+        if (_userFields.GenderEnabled) u.Gender = gender;
         if (!string.IsNullOrWhiteSpace(req.Phone))
         {
             var (invitePhone, invitePhoneError) = await PhoneNumber.ValidateAsync(_db, req.Phone);
@@ -187,7 +193,8 @@ public class AuthController : ControllerBase
             u.Email, u.Organization, u.Phone, u.NotificationChannel, u.PhotoUrl, u.Role,
             !string.IsNullOrEmpty(u.FaceDescriptor), u.Birthdate,
             _userFields.DepartmentEnabled ? u.Department : null,
-            _userFields.JobRoleEnabled ? u.JobRole : null));
+            _userFields.JobRoleEnabled ? u.JobRole : null,
+            _userFields.GenderEnabled ? u.Gender : null));
     }
 
     [HttpPut("me")]
@@ -220,6 +227,8 @@ public class AuthController : ControllerBase
         if (departmentError is not null) return BadRequest(new { message = departmentError });
         var jobRole = _userFields.CleanJobRole(req.JobRole, out var jobRoleError);
         if (jobRoleError is not null) return BadRequest(new { message = jobRoleError });
+        var gender = _userFields.CleanGender(req.Gender, out var genderError);
+        if (genderError is not null) return BadRequest(new { message = genderError });
         var channel = string.IsNullOrWhiteSpace(req.NotificationChannel)
             ? NotificationChannels.Email : req.NotificationChannel.Trim();
         if (!NotificationChannels.IsValid(channel))
@@ -255,6 +264,7 @@ public class AuthController : ControllerBase
         // A disabled field keeps whatever is stored, so turning it off never wipes data.
         if (_userFields.DepartmentEnabled) u.Department = department;
         if (_userFields.JobRoleEnabled) u.JobRole = jobRole;
+        if (_userFields.GenderEnabled) u.Gender = gender;
         u.Phone = phone;
         u.NotificationChannel = channel;
         u.Birthdate = req.Birthdate;

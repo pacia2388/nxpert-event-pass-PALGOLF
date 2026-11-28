@@ -6,12 +6,12 @@ public sealed record ThemeSnapshot(ThemeDefinition Theme, string Source, bool Cu
 /// <summary>
 /// The deployment's active theme, read from the file the <c>theme</c> setting names beside the API
 /// (theme.palgolf.json or theme.nxpass.json). An edit applies on the next request (re-read
-/// whenever its time stamp or size changes). No file means PALGOLF.
+/// whenever its time stamp or size changes). No file means NXPass.
 /// Static like <see cref="Branding"/>, so email templates can reach it.
 /// </summary>
 public static class ThemeStore
 {
-    public static readonly ThemeSnapshot Default = new(BuiltInThemes.PalGolf, "default", false);
+    public static readonly ThemeSnapshot Default = new(BuiltInThemes.Fallback, "default", false);
 
     private static readonly object Gate = new();
     private static string? _path;

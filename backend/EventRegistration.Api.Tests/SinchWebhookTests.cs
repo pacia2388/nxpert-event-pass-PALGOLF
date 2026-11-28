@@ -245,6 +245,43 @@ public class SinchWebhookTests(ApiFixture api)
         Assert.Equal(1, retries);
     }
 
+    [Fact]
+    public async Task A_late_viber_failure_of_a_feedback_link_sends_its_saved_email()
+    {
+        // Feedback and nomination links have no registration to rebuild from: the saved .eml is
+        // sent whatever the message kind (it used to be dropped as "registration cancelled").
+        var to = ApiFixture.NewEmail();
+        var id = Guid.NewGuid().ToString("N");
+        using (var scope = api.Services.CreateScope())
+        {
+            var file = await scope.ServiceProvider.GetRequiredService<EmailSender>()
+                .SaveAsync(new QueuedEmail([to], [], "How was the event?", "<p>link</p>", null, null));
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.ViberMessages.Add(new ViberMessage
+            {
+                MessageId = id,
+                Phone = "+639171234567",
+                Kind = EmailRetryKinds.FeedbackRequest,
+                GroupId = Guid.NewGuid(),
+                EmailFile = file,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await PostAsync(id, "FAILED");
+
+        using var check = api.Services.CreateScope();
+        var db2 = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        var retry = await db2.EmailRetries.SingleAsync(r => r.Kind == EmailRetryKinds.FeedbackRequest &&
+            r.EmailFile != null && r.RegistrationId == null && r.Status == EmailRetryStatus.Queued &&
+            db2.ViberMessages.Any(m => m.MessageId == id && m.EmailFile == r.EmailFile));
+        await check.ServiceProvider.GetRequiredService<EmailRetryDispatcher>().DispatchAsync(retry.Id);
+
+        var sent = await db2.EmailRetries.AsNoTracking().SingleAsync(r => r.Id == retry.Id);
+        Assert.Equal(EmailRetryStatus.Sent, sent.Status);
+        Assert.Single(ApiFixture.Sent("email", to));
+    }
+
     [Theory]
     [InlineData("+639171234567", "+63••••••4567")]
     [InlineData("12345", "•••••")]

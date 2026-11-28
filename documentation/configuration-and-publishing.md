@@ -111,13 +111,16 @@ Edit `C:\inetpub\wwwroot\PalGolf_App\appSettings.json`, then reload the page. If
 
 ### 2.3a API `user-fields.json`
 
-Turns the optional **Department** and **Job role** profile fields on or off for this installation.
+Turns the optional **Department**, **Job role** and **Gender** (Male / Female) profile fields on or
+off for this installation. When on, each shows on the user master, My Account, the sign-up page
+and the CSV import/export.
 
 ```json
-{ "UserFields": { "Department": { "Enabled": false }, "JobRole": { "Enabled": false } } }
+{ "UserFields": { "Department": { "Enabled": false }, "JobRole": { "Enabled": false },
+                 "Gender": { "Enabled": false } } }
 ```
 
-- Both are **off by default**. The API ignores a disabled field on input and leaves it out of its
+- All are **off by default**. The API ignores a disabled field on input and leaves it out of its
   answers, so turning it off never overwrites or clears stored values.
 - Read at runtime with `reloadOnChange`: an edit applies without a restart.
 - The build does not include this file. Copy

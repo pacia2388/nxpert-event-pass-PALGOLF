@@ -90,6 +90,7 @@ export class UserFormPanelComponent {
   organization = '';
   department = '';
   jobRole = '';
+  gender = '';
   // "+<code><number>" from the phone field; storedPhone is the saved value (dirty check, warning).
   phone: string | null = null;
   private storedPhone: string | null = null;
@@ -165,6 +166,7 @@ export class UserFormPanelComponent {
     this.organization = u?.organization ?? '';
     this.department = u?.department ?? '';
     this.jobRole = u?.jobRole ?? '';
+    this.gender = u?.gender ?? '';
     this.storedPhone = u?.phone ?? null;
     this.phone = this.storedPhone;
     this.notificationChannel = u?.notificationChannel ?? 'Email';
@@ -211,6 +213,7 @@ export class UserFormPanelComponent {
       organization: this.organization,
       department: this.department,
       jobRole: this.jobRole,
+      gender: this.gender,
       canConfirm: this.canConfirmRegistrations,
       birthdate: this.birthdate,
     };
@@ -333,6 +336,7 @@ export class UserFormPanelComponent {
       organization: this.organization.trim() || null,
       department: this.userFields.departmentEnabled() ? this.department.trim() || null : null,
       jobRole: this.userFields.jobRoleEnabled() ? this.jobRole.trim() || null : null,
+      gender: this.userFields.genderEnabled() ? this.gender || null : null,
       phone: this.phone,
       canConfirmRegistrations: this.canConfirmRegistrations,
       photo: this.photoPayload(),

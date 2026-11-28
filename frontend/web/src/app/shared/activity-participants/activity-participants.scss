@@ -1,0 +1,153 @@
+:host {
+  display: block;
+  container-type: inline-size; // the tools lay out by the panel's width, not the window's
+}
+
+// Wide panel: one row, emails | attendees | copy | Guest.
+.ap-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-areas: 'emails events copy guest';
+  align-items: center;
+  gap: 12px;
+
+  mat-form-field {
+    min-width: 0;
+  }
+}
+
+.ap-emails {
+  grid-area: emails;
+}
+.ap-events {
+  grid-area: events;
+}
+.ap-copy {
+  grid-area: copy;
+}
+
+// Same height as the outlined fields beside it.
+.ap-guest {
+  grid-area: guest;
+  height: 56px;
+}
+
+// Narrower panel: emails + Guest on top, attendees | copy underneath, edges lined up.
+@container (max-width: 1000px) {
+  .ap-tools {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas:
+      'emails emails guest'
+      'events copy copy';
+  }
+}
+
+@container (max-width: 520px) {
+  .ap-tools {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'emails' 'events' 'copy' 'guest';
+  }
+}
+
+.ap-opt-name {
+  font-weight: 500;
+  margin-right: 8px;
+}
+
+.ap-opt-email,
+.ap-email {
+  color: var(--mat-sys-on-surface-variant, #666);
+  font-size: 13px;
+}
+
+.ap-count {
+  margin: 12px 0 6px;
+  color: var(--mat-sys-on-surface-variant, #666);
+  font-size: 13px;
+}
+
+.ap-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 420px;
+  overflow-y: auto;
+  border: 1px solid var(--mat-sys-outline-variant, #ddd);
+  border-radius: 10px;
+}
+
+.ap-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 12px;
+  min-width: 0;
+
+  & + .ap-row {
+    border-top: 1px solid var(--mat-sys-outline-variant, #eee);
+  }
+}
+
+.ap-who {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.ap-name {
+  font-weight: 500;
+}
+
+.ap-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--pg-tint);
+  color: var(--pg-blue);
+}
+
+.ap-won {
+  background: #fef4e2;
+  color: #b45309;
+}
+
+.ap-entries {
+  display: flex;
+  align-items: center;
+}
+
+.ap-entry-count {
+  min-width: 2ch;
+  text-align: center;
+  font-weight: 600;
+}
+
+.ap-status {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--mat-sys-surface-container, #f1f1f1);
+
+  &.st-sent {
+    color: var(--pg-blue);
+  }
+
+  &.st-failed {
+    color: var(--pg-red);
+  }
+}
+
+.ap-empty {
+  margin: 0;
+  padding: 20px;
+  text-align: center;
+  color: var(--mat-sys-on-surface-variant, #666);
+}

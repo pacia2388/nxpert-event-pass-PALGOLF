@@ -108,6 +108,14 @@ export class HomeComponent {
           menu: 'teams',
           category: 'Admin',
         },
+        {
+          title: 'Activities',
+          subtitle: 'Raffles & Nominations',
+          icon: 'celebration',
+          link: '/admin/activities',
+          menu: 'activities',
+          category: 'Admin',
+        },
       ];
     }
     if (this.auth.isMerchant()) {

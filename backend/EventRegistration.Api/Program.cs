@@ -45,7 +45,7 @@ Branding.AppName = builder.Configuration["App:Name"] ?? "";
 // The look: the theme file "theme" names (same key as the web app's appSettings.json) (theme.palgolf.json or theme.nxpass.json; missing = PALGOLF).
 // See documentation/theming.md.
 ThemeStore.WebBaseUrl = builder.Configuration["App:FrontendBaseUrl"] ?? ThemeStore.WebBaseUrl;
-ThemeStore.FilePath = Path.Combine(builder.Environment.ContentRootPath, builder.Configuration["theme"] ?? "theme.palgolf.json");
+ThemeStore.FilePath = Path.Combine(builder.Environment.ContentRootPath, builder.Configuration["theme"] ?? "theme.nxpass.json");
 
 var emailSettings = builder.Configuration.GetSection("Email").Get<EmailSettings>() ?? new EmailSettings();
 builder.Services.AddSingleton(emailSettings);
@@ -76,6 +76,7 @@ builder.Services.AddScoped<NotificationDelivery>();
 builder.Services.AddScoped<MessageDispatcher>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<EventFeedbackService>();
+builder.Services.AddScoped<NominationService>();
 builder.Services.AddHostedService<EventFeedbackScheduler>();
 builder.Services.AddScoped<EmailRetryDispatcher>();
 builder.Services.AddHostedService<EmailRetryScheduler>();
@@ -154,11 +155,16 @@ builder.Services.AddRateLimiter(o =>
 {
     // Feedback links: also capped per IP across every token, so one address cannot try token
     // after token (the "feedback" policy below limits each link on its own).
+    // Nomination ballots get a higher cap: a whole venue may vote from one Wi-Fi address at once.
     o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
         context.Request.Path.StartsWithSegments("/api/feedback")
             ? RateLimitPartition.GetFixedWindowLimiter(
                 "feedback-ip|" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 100, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })
+            : context.Request.Path.StartsWithSegments("/api/nominations")
+            ? RateLimitPartition.GetFixedWindowLimiter(
+                "nomination-ip|" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown"),
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })
             : RateLimitPartition.GetNoLimiter("none"));
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     static RateLimitPartition<string> PerIp(HttpContext context) =>
@@ -178,6 +184,15 @@ builder.Services.AddRateLimiter(o =>
         _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = 20,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+        }));
+    // Per IP and path: a ballot's page, photos (per-row toggles) and submit each get their own window.
+    o.AddPolicy("nomination", context => RateLimitPartition.GetFixedWindowLimiter(
+        (context.Connection.RemoteIpAddress?.ToString() ?? "unknown") + "|" + context.Request.Path,
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 60,
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0,
         }));

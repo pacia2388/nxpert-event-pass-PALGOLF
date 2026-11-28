@@ -38,7 +38,8 @@ public class UsersController : ControllerBase
         includePhoto ? u.PhotoUrl : null, !string.IsNullOrEmpty(u.FaceDescriptor), u.Birthdate,
         u.DeactivatedAt, TeamId: null,
         Department: _userFields.DepartmentEnabled ? u.Department : null,
-        JobRole: _userFields.JobRoleEnabled ? u.JobRole : null);
+        JobRole: _userFields.JobRoleEnabled ? u.JobRole : null,
+        Gender: _userFields.GenderEnabled ? u.Gender : null);
 
     // Resolve the username: use the admin-supplied one (normalized, must be unique) or auto-generate
     // "<first-initial><lastname>" made unique. Returns an error message when a supplied name is taken.
@@ -144,6 +145,8 @@ public class UsersController : ControllerBase
         if (departmentError is not null) return BadRequest(new { message = departmentError });
         var jobRole = _userFields.CleanJobRole(req.JobRole, out var jobRoleError);
         if (jobRoleError is not null) return BadRequest(new { message = jobRoleError });
+        var gender = _userFields.CleanGender(req.Gender, out var genderError);
+        if (genderError is not null) return BadRequest(new { message = genderError });
 
         if (!string.IsNullOrEmpty(req.Face))
         {
@@ -170,6 +173,7 @@ public class UsersController : ControllerBase
             Organization = string.IsNullOrWhiteSpace(req.Organization) ? null : req.Organization.Trim(),
             Department = department,
             JobRole = jobRole,
+            Gender = gender,
             Phone = phone,
             NotificationChannel = channel,
             PhotoUrl = string.IsNullOrEmpty(req.Photo) ? null : req.Photo,
@@ -291,6 +295,13 @@ public class UsersController : ControllerBase
                 failed++;
                 continue;
             }
+            var gender = _userFields.CleanGender(row.Gender, out var genderError);
+            if (genderError is not null)
+            {
+                errors.Add(new UserImportError(line, label, genderError));
+                failed++;
+                continue;
+            }
 
             var (username, usernameError) = await ResolveUsername(row.Username, first, last, null);
             if (usernameError is not null)
@@ -315,6 +326,7 @@ public class UsersController : ControllerBase
                 Organization = string.IsNullOrWhiteSpace(row.Organization) ? null : row.Organization.Trim(),
                 Department = department,
                 JobRole = jobRole,
+                Gender = gender,
                 Phone = phone,
                 NotificationChannel = channel,
                 Birthdate = birthdate,
@@ -390,6 +402,8 @@ public class UsersController : ControllerBase
         if (departmentError is not null) return BadRequest(new { message = departmentError });
         var jobRole = _userFields.CleanJobRole(req.JobRole, out var jobRoleError);
         if (jobRoleError is not null) return BadRequest(new { message = jobRoleError });
+        var gender = _userFields.CleanGender(req.Gender, out var genderError);
+        if (genderError is not null) return BadRequest(new { message = genderError });
 
         // Username: a supplied value replaces it (validated unique); blank keeps the current one.
         if (!string.IsNullOrWhiteSpace(req.Username))
@@ -418,6 +432,7 @@ public class UsersController : ControllerBase
         // A disabled field keeps whatever is stored, so turning it off never wipes data.
         if (_userFields.DepartmentEnabled) user.Department = department;
         if (_userFields.JobRoleEnabled) user.JobRole = jobRole;
+        if (_userFields.GenderEnabled) user.Gender = gender;
         user.Phone = phone;
         user.NotificationChannel = channel;
         user.Birthdate = req.Birthdate;

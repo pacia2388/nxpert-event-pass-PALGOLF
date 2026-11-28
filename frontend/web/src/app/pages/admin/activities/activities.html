@@ -1,0 +1,58 @@
+<div class="act-page">
+  <div class="page-title">
+    <mat-icon color="primary">celebration</mat-icon>
+    <div>
+      <h1>Activities</h1>
+      <p class="act-subtitle">Raffle wheels and nomination votes for your people</p>
+    </div>
+  </div>
+
+  <div class="act-tabs" role="tablist">
+    <button
+      type="button"
+      role="tab"
+      class="act-tab"
+      [class.active]="tab() === 'Raffle'"
+      [attr.aria-selected]="tab() === 'Raffle'"
+      (click)="tab.set('Raffle')"
+    >
+      <mat-icon>casino</mat-icon> Raffle
+    </button>
+    <button
+      type="button"
+      role="tab"
+      class="act-tab"
+      [class.active]="tab() === 'Nomination'"
+      [attr.aria-selected]="tab() === 'Nomination'"
+      (click)="tab.set('Nomination')"
+    >
+      <mat-icon>how_to_vote</mat-icon> Nomination
+    </button>
+  </div>
+
+  @if (tab() === 'Raffle') {
+    <app-activity-browser kind="Raffle" [(selected)]="raffle" (playActivity)="play($event)">
+      @if (raffle(); as a) {
+        <app-raffle-editor
+          [activity]="a"
+          (activityChange)="raffle.set($event)"
+          (playActivity)="play($event)"
+        />
+      }
+    </app-activity-browser>
+  } @else {
+    <app-activity-browser
+      kind="Nomination"
+      [(selected)]="nomination"
+      (playActivity)="playNomination($event)"
+    >
+      @if (nomination(); as a) {
+        <app-nomination-editor
+          [activity]="a"
+          (activityChange)="nomination.set($event)"
+          (playActivity)="playNomination($event)"
+        />
+      }
+    </app-activity-browser>
+  }
+</div>

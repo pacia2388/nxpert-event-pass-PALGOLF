@@ -24,7 +24,8 @@ See [configuration-and-publishing.md](configuration-and-publishing.md) for the f
     "users": true,
     "teams": true,
     "myTeam": true,
-    "voucher": false
+    "voucher": false,
+    "activities": false
   }
 }
 ```
@@ -41,6 +42,7 @@ See [configuration-and-publishing.md](configuration-and-publishing.md) for the f
 | `teams` | Teams | `/admin/teams` |
 | `myTeam` | My Team | `/team` |
 | `voucher` | Voucher | `/voucher` |
+| `activities` | Activities (admin only; off by default) | `/admin/activities` (raffles, nominations); the public ballot link `/nomination/:token` stays on |
 
 **Always on** (not in the file): Home, sign-in pages, public event and invite links, Events
 (list, create, edit, detail), the check-in scanner, Confirm Registrations, Browse Events, My Events

@@ -1,0 +1,166 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.ne-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--pg-tint);
+}
+
+.ne-status,
+.ne-settings,
+.ne-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.ne-spacer {
+  flex: 1;
+}
+
+.ne-num {
+  width: 150px;
+}
+
+.ne-muted {
+  margin: 0;
+  color: var(--mat-sys-on-surface-variant, #64748b);
+  font-size: 13px;
+}
+
+.ne-section h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.ne-section-head {
+  justify-content: space-between;
+  margin-bottom: 10px;
+
+  h3 {
+    margin: 0;
+  }
+}
+
+.ne-place-no {
+  min-width: 40px;
+  font-weight: 800;
+  color: var(--pg-blue-deep, var(--pg-blue));
+}
+
+// ---- Live board ----
+.ne-board {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--mat-sys-outline-variant, #ddd);
+  border-radius: 12px;
+}
+
+.ne-board-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(90px, 1fr) minmax(60px, 2fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+
+  & + .ne-board-row {
+    border-top: 1px solid var(--mat-sys-outline-variant, #eee);
+  }
+}
+
+.ne-alias {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ne-bar {
+  display: block;
+  height: 10px;
+  border-radius: 6px;
+  background: var(--pg-wash-16, #eef2f6);
+  overflow: hidden;
+
+  span {
+    display: block;
+    height: 100%;
+    border-radius: 6px;
+    background: var(--brand-grad);
+    transition: width 0.4s ease;
+  }
+}
+
+.ne-votes {
+  min-width: 28px;
+  text-align: right;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+// ---- Winners ----
+.ne-podium {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 16px;
+}
+
+.ne-place {
+  flex: 0 1 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--pg-blue-a14);
+  background: #fff;
+  text-align: center;
+
+  &.first {
+    order: -1;
+    flex-basis: 100%;
+    background: var(--brand-grad-soft, var(--pg-tint));
+  }
+}
+
+.ne-place-people {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.ne-winner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 160px;
+
+  strong {
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 600px) {
+  .ne-board-row {
+    grid-template-columns: auto auto 1fr auto;
+
+    .ne-bar {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+  }
+  .ne-num {
+    flex: 1 1 120px;
+  }
+}

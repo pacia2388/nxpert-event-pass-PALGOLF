@@ -1,0 +1,545 @@
+// Full-screen stage: dark brand backdrop, the wheels as large as the window allows, prizes beside.
+:host {
+  display: block;
+  height: 100%;
+}
+
+// Thin gold scrollbars that match the dark stage (the browser default is a light grey bar).
+.rp-shell,
+.rp-list,
+.rp-reveal,
+.rp-winners {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 210 94 / 55%) transparent;
+
+  &::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: rgb(255 210 94 / 55%);
+    border-radius: 8px;
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background: #ffd25e;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+.rp-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  color: #fff;
+  background: radial-gradient(
+    circle at 35% 40%,
+    color-mix(in srgb, var(--pg-blue) 55%, #0b1530) 0%,
+    #0b1530 70%
+  );
+}
+
+.rp-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px 0 24px;
+
+  h1 {
+    margin: 0;
+    font-size: clamp(18px, 2.4vw, 30px);
+    font-weight: 800;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  button {
+    color: #fff;
+  }
+}
+
+.rp-logo {
+  flex: none;
+  color: #ffd25e;
+}
+
+.rp-spacer {
+  flex: 1;
+}
+
+.rp-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(260px, 24vw, 380px);
+  gap: 24px;
+  padding: 16px 24px 24px;
+}
+
+.rp-stage {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+
+.rp-wheels {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 24px;
+  width: 100%;
+
+  // One wheel fills the height; several share the width.
+  app-raffle-wheel {
+    max-width: min(78vh, 100%);
+  }
+  &:not([data-count='1']) app-raffle-wheel {
+    flex: 0 1 min(46vh, 420px);
+  }
+}
+
+.rp-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 18px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 8%);
+  border: 1px solid rgb(255 255 255 / 14%);
+}
+
+.rp-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 22%);
+}
+
+.rp-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  opacity: 0.75;
+  cursor: pointer;
+
+  &.on {
+    background: rgb(255 255 255 / 14%);
+    opacity: 1;
+  }
+  &:focus-visible {
+    outline: 2px solid #fff;
+  }
+}
+
+.rp-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #ffd25e;
+  color: #1a1a1a;
+  font-size: 12px;
+}
+
+.rp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.rp-prize {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 2px solid rgb(255 255 255 / 18%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 6%);
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+
+  mat-icon {
+    flex: none;
+    color: #ffd25e;
+  }
+  &.on {
+    border-color: #ffd25e;
+    background: rgb(255 210 94 / 16%);
+  }
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  &:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+}
+
+.rp-prize-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rp-left {
+  flex: none;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.rp-draw {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 6%);
+
+  mat-icon {
+    flex: none;
+    color: #ffd25e;
+  }
+}
+
+.rp-draw-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  span {
+    font-size: 13px;
+    opacity: 0.75;
+  }
+}
+
+.rp-note {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.rp-wheels-count {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  strong {
+    min-width: 2ch;
+    text-align: center;
+    font-size: 18px;
+  }
+}
+
+.rp-spin-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rp-sec {
+  flex: none;
+  color: #fff;
+  background: rgb(255 255 255 / 10%);
+}
+
+.rp-spin {
+  flex: 1;
+  height: 72px;
+  font-size: 22px;
+  font-weight: 800;
+  --mat-button-filled-container-color: #ffd25e;
+  --mat-button-filled-label-text-color: #1a1a1a;
+
+  mat-icon {
+    font-size: 28px;
+    width: 28px;
+    height: 28px;
+  }
+}
+
+.rp-spin-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rp-spin-time {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.rp-loading {
+  flex: 1;
+  display: grid;
+  place-items: center;
+}
+
+// Narrow screens: wheels on top, prizes and Spin underneath, page scrolls.
+@media (max-width: 900px) {
+  .rp-shell {
+    overflow-y: auto;
+  }
+  .rp-body {
+    grid-template-columns: 1fr;
+    padding: 12px 16px 16px;
+  }
+  .rp-wheels app-raffle-wheel {
+    max-width: min(90vw, 60vh);
+  }
+  .rp-wheels-count {
+    margin-top: 4px;
+  }
+}
+
+// ---- Winner reveal: dim stage, fireworks, cards popping in with a glowing avatar ----
+.rp-reveal {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  overflow-y: auto;
+  background: rgb(5 10 30 / 72%);
+  backdrop-filter: blur(3px);
+  animation: rp-fade 0.3s ease-out;
+}
+
+.rp-reveal-body {
+  position: relative;
+  z-index: 6; // above the fireworks
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(16px, 3vh, 32px);
+  padding: clamp(16px, 3vh, 32px) 24px;
+  width: min(1600px, 100%);
+  // Title and Close stay on screen; only the winners scroll when they don't fit.
+  height: 100%;
+  min-height: 0;
+}
+
+.rp-reveal-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: clamp(28px, 5vw, 56px);
+  font-weight: 900;
+  text-align: center;
+  background: linear-gradient(90deg, #ffd25e, #fff6d6, #ffd25e);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: rp-shimmer 2s linear infinite;
+
+  mat-icon {
+    flex: none;
+    color: #ffd25e;
+    font-size: 0.8em;
+    width: 1em;
+    height: 1em;
+  }
+}
+
+// Up to 4 winners side by side on a big screen; more wrap to further rows and scroll.
+.rp-winners {
+  --cols: 4;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: clamp(14px, 1.6vw, 24px);
+  width: 100%;
+  max-width: calc(var(--cols) * 520px);
+  padding: 16px; // room for the cards' glow inside the scroll area
+
+  &[data-count='1'] {
+    --cols: 1;
+  }
+  &[data-count='2'] {
+    --cols: 2;
+  }
+  &[data-count='3'] {
+    --cols: 3;
+  }
+}
+
+@media (max-width: 1200px) {
+  .rp-winners:not([data-count='1']) {
+    --cols: 2;
+  }
+}
+
+@media (max-width: 700px) {
+  .rp-winners {
+    --cols: 1 !important;
+  }
+}
+
+.rp-winner {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: clamp(20px, 4vh, 40px) clamp(16px, 2vw, 36px) clamp(18px, 3vh, 32px);
+  border-radius: 22px;
+  background: linear-gradient(160deg, rgb(255 255 255 / 18%), rgb(255 255 255 / 6%));
+  border: 2px solid rgb(255 210 94 / 60%);
+  box-shadow: 0 0 40px rgb(255 210 94 / 35%);
+  text-align: center;
+  animation: rp-pop 0.7s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+.rp-glow {
+  border-radius: 50%;
+  padding: 5px;
+  background: conic-gradient(#ffd25e, #ff6b6b, #4dd4ff, #7cff8a, #ffd25e);
+  animation:
+    rp-spin-ring 3s linear infinite,
+    rp-pulse 1.4s ease-in-out infinite;
+}
+
+.rp-congrats {
+  margin: 8px 0 0;
+  font-size: clamp(16px, 1.6vw, 20px);
+  font-weight: 800;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #ffd25e;
+}
+
+.rp-winner-name {
+  margin: 0;
+  font-size: clamp(22px, 2.6vw, 42px);
+  font-weight: 900;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.rp-winner-prize {
+  margin: 0;
+  font-size: clamp(18px, 1.8vw, 24px);
+  line-height: 1.35;
+
+  strong {
+    color: #ffd25e;
+  }
+}
+
+.rp-winner-note {
+  max-width: 400px;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  opacity: 0.85;
+}
+
+.rp-winner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+
+  // The app theme forces slate text on outlined buttons; light text on this dark stage.
+  button.mat-mdc-outlined-button:not(:disabled) {
+    color: #fff !important;
+    border-color: rgb(255 255 255 / 45%) !important;
+  }
+  button.mat-mdc-outlined-button:not(:disabled):hover {
+    background: rgb(255 255 255 / 12%);
+  }
+}
+
+.rp-done {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 0 0;
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+.rp-reveal-close {
+  min-width: 220px;
+  height: 56px;
+  font-size: 20px;
+  --mat-button-filled-container-color: #ffd25e;
+  --mat-button-filled-label-text-color: #1a1a1a;
+}
+
+@keyframes rp-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rp-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.3) translateY(40px);
+  }
+}
+
+@keyframes rp-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes rp-spin-ring {
+  to {
+    filter: hue-rotate(360deg);
+  }
+}
+
+@keyframes rp-pulse {
+  50% {
+    box-shadow: 0 0 36px 8px rgb(255 210 94 / 55%);
+  }
+}
+
+// The app theme paints filled buttons blue or with a gradient (!important); keep the stage gold.
+.rp-spin.mat-mdc-unelevated-button:not(:disabled),
+.rp-reveal-close.mat-mdc-unelevated-button:not(:disabled) {
+  background: #ffd25e !important;
+  background-image: none !important;
+  color: #1a1a1a !important;
+  box-shadow: 0 6px 20px rgb(255 210 94 / 35%);
+
+  &:hover {
+    background: #ffdc7a !important;
+    filter: none;
+  }
+}

@@ -75,6 +75,7 @@ export class AccountComponent implements OnInit {
   organization = '';
   department = '';
   jobRole = '';
+  gender = '';
   // "+<code><number>" from the phone field; storedPhone is the saved value (warning).
   phone: string | null = null;
   private storedPhone: string | null = null;
@@ -120,6 +121,7 @@ export class AccountComponent implements OnInit {
         this.organization = p.organization ?? '';
         this.department = p.department ?? '';
         this.jobRole = p.jobRole ?? '';
+        this.gender = p.gender ?? '';
         this.storedPhone = p.phone ?? null;
         this.phone = this.storedPhone;
         this.notificationChannel = p.notificationChannel ?? 'Email';
@@ -235,6 +237,7 @@ export class AccountComponent implements OnInit {
       organization: this.organization.trim() || null,
       department: this.userFields.departmentEnabled() ? this.department.trim() || null : null,
       jobRole: this.userFields.jobRoleEnabled() ? this.jobRole.trim() || null : null,
+      gender: this.userFields.genderEnabled() ? this.gender || null : null,
       phone: this.phone,
       photo: this.photoPayload(),
       currentPassword: this.newPassword ? this.currentPassword : null,

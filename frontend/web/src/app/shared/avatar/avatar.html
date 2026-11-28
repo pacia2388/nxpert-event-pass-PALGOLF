@@ -1,0 +1,8 @@
+@if (anonymous()) {
+  <img class="av-img" [src]="silhouette()" alt="Hidden nominee" />
+  <span class="av-mystery" aria-hidden="true">?</span>
+} @else if (photo(); as src) {
+  <img class="av-img" [src]="src" [alt]="name()" />
+} @else {
+  <span class="av-initials" [attr.aria-label]="name()">{{ initials() }}</span>
+}

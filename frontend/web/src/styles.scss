@@ -841,6 +841,18 @@ body {
   overflow: hidden;
 }
 
+/* Raffle Play: the dialog is the whole window, edge to edge. */
+.raffle-play-panel .mat-mdc-dialog-surface {
+  border-radius: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* The open dialog forces a page scrollbar; it would show as a light bar beside the dark stage. */
+html.cdk-global-scrollblock:has(.raffle-play-panel) {
+  overflow-y: hidden !important;
+}
+
 /* Images the user can click to view full-size */
 .zoomable {
   cursor: zoom-in;

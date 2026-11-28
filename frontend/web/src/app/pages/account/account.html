@@ -169,6 +169,16 @@
             />
           </mat-form-field>
         }
+        @if (userFields.genderEnabled()) {
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Gender</mat-label>
+            <mat-select name="gender" [(ngModel)]="gender">
+              <mat-option value="">Not given</mat-option>
+              <mat-option value="Male">Male</mat-option>
+              <mat-option value="Female">Female</mat-option>
+            </mat-select>
+          </mat-form-field>
+        }
 
         @if (phoneUnsupported()) {
           <p class="phone-warn" role="alert">

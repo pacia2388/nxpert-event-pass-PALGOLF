@@ -4,8 +4,8 @@ One build can wear either of two looks:
 
 | Theme | File | Look |
 |-------|------|------|
-| **PALGOLF** (default) | `theme.palgolf.json` | Navy/blue PAL Interclub look: tournament poster on the login page, Montserrat headings, solid buttons and footer |
-| **NXPass** | `theme.nxpass.json` | The original teal/green NXPass look: green "N" logo on the login page, gradient buttons, glass footer, soft glow behind sign-in pages, app name "NXPass" |
+| **PALGOLF** | `theme.palgolf.json` | Navy/blue PAL Interclub look: tournament poster on the login page, Montserrat headings, solid buttons and footer |
+| **NXPass** (default) | `theme.nxpass.json` | The original teal/green NXPass look: green "N" logo on the login page, gradient buttons, glass footer, soft glow behind sign-in pages, app name "NXPass" |
 
 The theme covers the web app's colours, fonts (and the stylesheet that loads them), favicon, tab
 icon, home-screen icon (iPhone), browser bar colour, login image and its words, header logo, the
@@ -55,10 +55,11 @@ A value the API refuses is skipped (the base value stays) and logged as a warnin
 ## Where the theme comes from
 
 - **Web app:** the file `appSettings.json` names (`theme`), fetched before the app starts. A missing
-  key, a missing file or a file that is not JSON gives PALGOLF (logged in the browser console). A
-  key the file leaves out keeps its PALGOLF value.
+  key, a missing file or a file that is not JSON gives the NXPass look with `appSettings.json`'s
+  app name and footer (logged in the browser console). A key the file leaves out keeps its PALGOLF
+  value.
 - **API:** the file its `theme` setting names (relative to the API folder; default
-  `theme.palgolf.json`). No file or bad JSON = PALGOLF (logged as a warning). An edit applies on the
+  `theme.nxpass.json`). No file or bad JSON = the NXPass look with `App:Name` (logged as a warning). An edit applies on the
   next request.
 - **Both theme files are published** (they are the shipped looks), so a deploy refreshes them. For
   your own look use a new file name (below): a deploy never adds or removes it.

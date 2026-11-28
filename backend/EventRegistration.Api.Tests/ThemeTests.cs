@@ -34,15 +34,15 @@ public class ThemeTests(ApiFixture api) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Without_a_theme_file_anyone_gets_the_PALGOLF_theme()
+    public async Task Without_a_theme_file_anyone_gets_the_NXPass_theme()
     {
         var theme = await ThemeAsync();
 
-        Assert.Equal("PALGOLF", Str(theme, "name"));
+        Assert.Equal("NXPass", Str(theme, "name"));
         Assert.Equal("default", Str(theme, "source"));
-        Assert.Equal("#0f5fb8", Str(theme, "colors", "primary"));
-        Assert.Equal("themes/palgolf/login-poster.jpg", Str(theme, "logos", "loginImage"));
-        Assert.Equal("poster", Str(theme, "layout", "loginImage"));
+        Assert.Equal("#0d9488", Str(theme, "colors", "primary"));
+        Assert.Equal("themes/nxpass/logo.png", Str(theme, "logos", "loginImage"));
+        Assert.Equal("logo", Str(theme, "layout", "loginImage"));
     }
 
     [Fact]
@@ -118,14 +118,14 @@ public class ThemeTests(ApiFixture api) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_broken_theme_file_falls_back_to_PALGOLF()
+    public async Task A_broken_theme_file_falls_back_to_NXPass()
     {
-        WriteTheme("""{ "base": "NXPass", """);
+        WriteTheme("""{ "base": "PALGOLF", """);
 
         var theme = await ThemeAsync();
 
-        Assert.Equal("PALGOLF", Str(theme, "name"));
-        Assert.Equal("#0f5fb8", Str(theme, "colors", "primary"));
+        Assert.Equal("NXPass", Str(theme, "name"));
+        Assert.Equal("#0d9488", Str(theme, "colors", "primary"));
     }
 
     [Fact]

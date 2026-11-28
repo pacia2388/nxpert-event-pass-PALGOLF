@@ -1,0 +1,125 @@
+<div class="np-shell">
+  <header class="np-head">
+    <mat-icon class="np-logo">how_to_vote</mat-icon>
+    <h1>{{ activity()?.title ?? 'Nomination' }}</h1>
+    <span class="np-spacer"></span>
+    <button
+      mat-icon-button
+      type="button"
+      mat-dialog-close
+      aria-label="Leave full screen"
+      matTooltip="Close"
+      [disabled]="revealing()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </header>
+
+  @if (error(); as why) {
+    <div class="np-center">
+      <mat-icon class="np-big-icon">lock</mat-icon>
+      <p class="np-error">{{ why }}</p>
+      <button mat-flat-button type="button" class="np-gold" mat-dialog-close>Close</button>
+    </div>
+  } @else if (live(); as l) {
+    <div class="np-body">
+      <div class="np-status">
+        @if (closed()) {
+          <span class="np-live closed"><mat-icon>lock</mat-icon> Voting is closed</span>
+        } @else {
+          <span class="np-live"><span class="np-dot"></span> Voting is open</span>
+        }
+        <span class="np-voted">{{ l.submitted }} of {{ l.total }} voted</span>
+        <span class="np-progress" aria-hidden="true"
+          ><span [style.width.%]="progress()"></span
+        ></span>
+        @if (closed()) {
+          <button
+            mat-flat-button
+            type="button"
+            class="np-gold"
+            (click)="showWinners()"
+            [disabled]="busy() || revealing() || !!results() || !cards().length"
+          >
+            <mat-icon>emoji_events</mat-icon> Show winners
+          </button>
+        } @else {
+          <button
+            mat-flat-button
+            type="button"
+            class="np-close"
+            (click)="closeVoting()"
+            [disabled]="busy()"
+          >
+            <mat-icon>lock</mat-icon> Close voting
+          </button>
+        }
+      </div>
+
+      <div class="np-board" role="list" aria-label="Places">
+        @for (c of cards(); track $index; let i = $index) {
+          <div
+            class="np-trophy-slot"
+            role="listitem"
+            [class.first]="c.place === 1"
+            [class.second]="c.place === 2"
+            [class.third]="c.place === 3"
+            [style.order]="podiumOrder(c.place)"
+          >
+            <div class="np-card" [class.spun]="spun().has(i)">
+              <div class="np-card-inner">
+                <div class="np-face np-front" [attr.aria-hidden]="spun().has(i)">
+                  <app-avatar
+                    [anonymous]="true"
+                    [gender]="c.gender"
+                    [size]="c.place === 1 ? 112 : 84"
+                  />
+                  <span class="np-question" aria-hidden="true">?</span>
+                  <span class="np-alias">{{ c.alias }}</span>
+                  <span class="np-votes"
+                    >{{ c.votes }} vote{{ c.votes === 1 ? '' : 's' }}</span
+                  >
+                </div>
+                <div class="np-face np-back" [attr.aria-hidden]="!spun().has(i)">
+                  @if (c.name) {
+                    <div class="np-glow">
+                      <app-avatar
+                        [name]="c.name"
+                        [photo]="c.photo"
+                        [size]="c.place === 1 ? 128 : 96"
+                      />
+                    </div>
+                    <span class="np-name">{{ c.name }}</span>
+                    <span class="np-votes"
+                      >{{ c.votes }} vote{{ c.votes === 1 ? '' : 's' }}</span
+                    >
+                  }
+                </div>
+              </div>
+            </div>
+            <div class="np-trophy" aria-hidden="true">
+              <mat-icon>emoji_events</mat-icon>
+            </div>
+            <span class="np-plaque">{{ placeLabel(c.place) }}</span>
+          </div>
+        } @empty {
+          <p class="np-empty">No votes yet. The board fills in as people vote.</p>
+        }
+      </div>
+      <p class="np-note">
+        {{
+          results()
+            ? 'Congratulations to our winners!'
+            : closed()
+              ? 'Press Show winners to reveal who won.'
+              : 'Names stay hidden until voting is closed.'
+        }}
+      </p>
+    </div>
+    @if (celebrate()) {
+      <app-fireworks />
+    }
+  } @else {
+    <div class="np-center"><mat-spinner diameter="48" /></div>
+  }
+</div>

@@ -176,6 +176,14 @@ public static class MessageTemplates
         return Same(new MobilePart($"Feedback — {eventTitle}", text));
     }
 
+    // A nomination ballot link (personal; reopening it edits the same vote).
+    public static Mobile NominationInvite(string title, string name, string url)
+    {
+        var text = $"Hi {name}, vote in \"{title}\" here: {url}\n" +
+                   "The link is only for you; open it again to change your vote while voting is open.";
+        return Same(new MobilePart($"Nomination — {title}", text));
+    }
+
     // Single-use link to choose a password for an account someone else created.
     public static Mobile PasswordSetup(string name, string url, int validHours)
     {

@@ -38,19 +38,21 @@ const BASE_COLUMNS: ImportColumn[] = [
 const BASE_SAMPLE =
   "Juan,D,Dela Cruz,juan.delacruz@example.com,,12345,Senator,Acme Corp,'+639171234567,Participant,Email,1990-01-31";
 
-// Department / job role columns are added only while the installation enables them.
-function importColumns(department: boolean, jobRole: boolean): ImportColumn[] {
+// Department / job role / gender columns are added only while the installation enables them.
+function importColumns(department: boolean, jobRole: boolean, gender: boolean): ImportColumn[] {
   const columns = [...BASE_COLUMNS];
   if (department) columns.push({ header: 'Department (optional)', field: 'department' });
   if (jobRole) columns.push({ header: 'Job role (optional)', field: 'jobRole' });
+  if (gender) columns.push({ header: 'Gender (optional)', field: 'gender' });
   return columns;
 }
 
-function templateSample(department: boolean, jobRole: boolean): string {
+function templateSample(department: boolean, jobRole: boolean, gender: boolean): string {
   return [
     ...BASE_SAMPLE.split(','),
     ...(department ? ['Finance'] : []),
     ...(jobRole ? ['Analyst'] : []),
+    ...(gender ? ['Male'] : []),
   ].join(',');
 }
 
@@ -230,7 +232,11 @@ export class UserImportDialogComponent {
 
   // Columns and template depend on the installation's optional fields.
   readonly columns = computed(() =>
-    importColumns(this.userFields.departmentEnabled(), this.userFields.jobRoleEnabled()),
+    importColumns(
+      this.userFields.departmentEnabled(),
+      this.userFields.jobRoleEnabled(),
+      this.userFields.genderEnabled(),
+    ),
   );
   readonly templateHeaders = computed(() =>
     this.columns()
@@ -286,6 +292,7 @@ export class UserImportDialogComponent {
     const sample = templateSample(
       this.userFields.departmentEnabled(),
       this.userFields.jobRoleEnabled(),
+      this.userFields.genderEnabled(),
     );
     const blob = new Blob([`${this.templateHeaders()}\n${sample}\n`], {
       type: 'text/csv;charset=utf-8',

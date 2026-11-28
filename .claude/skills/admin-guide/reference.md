@@ -358,7 +358,7 @@ sign-in and keeps everything else, and **Reactivate** turns it back on.
 - Leaving a user with unsaved changes asks before discarding them.
 
 **Form fields:** **Profile photo**, **First name**, **M.I.**, **Last name** (required), **Email**
-(required), **Username** (auto-generated if blank), **Department** and **Job role** (only when this installation enables them), **Password** (at least 8 characters with a letter, a number and a
+(required), **Username** (auto-generated if blank), **Department**, **Job role** and **Gender** (Male / Female / Not given) (only when this installation enables them), **Password** (at least 8 characters with a letter, a number and a
 symbol, and not the user's email; a checklist under the field ticks each rule as you type, and a
 warning shows while Caps Lock is on; when
 editing, leave blank to keep; when creating, leave blank and the new account gets a one-time
@@ -386,8 +386,9 @@ Capture in good light, facing the camera — a poor capture makes face check-in 
   rejected — download the new one.
 - Required values: **First Name, Last Name, Email, Birthdate** (`yyyy-MM-dd` or `M/d/yyyy`, not in
   the future). A row with a blank or invalid birthdate fails.
-- When this installation enables **Department** / **Job role**, the template and accepted header
-  add those columns (after Birthdate, both optional).
+- When this installation enables **Department** / **Job role** / **Gender**, the template and
+  accepted header add those columns (after Birthdate, all optional; Gender is `Male` or `Female`).
+  The **Export** file adds the same columns.
 - Up to 5,000 rows. New accounts have **no password**: each one gets a one-time set-password link
   (email, or the mobile channel on the row); existing emails are skipped; blank role = Participant;
   Viber/Both needs a phone. A summary shows created / skipped / failed rows and how many links were
@@ -404,6 +405,56 @@ Capture in good light, facing the camera — a poor capture makes face check-in 
 | **Merchant** | Only the **Meal Stub Scanner** |
 
 A grant change takes effect at the user's **next sign-in**.
+
+---
+
+## 7a. Activities (raffles and nominations)
+
+Admins open **Home → Activities** (only when the `activities` menu is switched on in `menu.json`;
+off by default). The page has two tabs, **Raffle** and **Nomination**, laid out like the Mail
+Planner: the **saved list** is the side card on the right, the wide panel on the left shows the
+picked one. With nothing picked, the wide panel is a blank **New raffle / New nomination** entry:
+type a title (or leave it blank for a dated one) and **Create**. The **+** on the list returns to
+the blank entry. Each row on the list and the open entry have **Delete** (confirm, Cancel
+pre-selected); **Save title** renames.
+
+**People** (both kinds): add users by email (suggestions from contacts; type `*@company.com` to
+add every active user whose email is at that domain), **Add event attendees**
+(confirmed registrants with an email, deactivated users skipped), **Copy list from** another
+raffle or nomination, or **Outside person** (name, email, optional photo; gender while the Gender
+user field is on).
+
+**Raffle:** add **Prizes** with a quantity (each name once per raffle; a repeat is refused, change
+its Qty instead), adjust each person's **entries** (+/-; 0 removes
+them). The wheel in the editor is a **preview** only
+(always one wheel, whatever the Play setting). To draw, press **Play** (beside the Preview
+tag in the editor, or the play icon beside Delete on a saved raffle): a full-screen view shows only
+the wheel(s) and the prizes. The side panel has two tabs: **Prizes** (pick one; the first with
+enough left is picked for you; a prize needs one left per wheel; or **No prize**) and **Winners**
+(every draw, newest first). Under it, **Wheels (-) n (+)** sets the number of wheels (1–10, saved
+at once; every wheel draws from the same list, one spin picks that many different winners), and
+**(-) Spin (+)** sets how long the wheel turns (default 5 seconds, 2–30, one second per press).
+**Spin**: the server draws the winners and the wheels land on them; the winners are then shown
+over the stage with fireworks and confetti, "X has won Y", and **Remove 1 entry**, **Remove all
+entries** or **Close**. Close (X) leaves full screen. **Winners** in the editor lists every draw.
+Records stay intact: a **prize someone has won can't be deleted**, and a **person who has won
+can't be removed** from the list (they show a **Won** tag). Taking all their entries away (- to 0,
+or Remove all on the winner card) only takes them off the wheel.
+
+**Nomination:** set **Picks per ballot** and **Places**, then **Open voting** (needs at least two
+people; picks ≤ people − 1; places ≤ people). While open, **Send links** sends each person their
+own link by their usual channel (Viber/SMS first with email fallback, or email), the send icon on a
+row resends one, and the **Live board** shows each place with a hidden avatar, a made-up name and
+the vote count, updating as ballots arrive. Picks can't change while open. **Close voting**
+(confirm) stops the links; **Show winners** then reveals names and photos (ties share a place).
+**Open again** reopens it. **Play** (after Open / Close voting in the editor, or the play icon on a
+saved nomination) opens a draft nomination's voting (a closed one stays closed) and shows the board
+full screen for a big screen: each place is a trophy with a big face-down card on top (hidden
+avatar, made-up name, vote count; 2nd / 1st / 3rd on a podium), plus "X of Y voted", updating as
+ballots arrive. **Close voting** (confirm) closes it right there; **Show winners** then spins the
+cards round one by one, last place first, landing on each winner's photo and name, with fireworks
+once all are shown. Closing the screen (X) only hides the board; voting stays as it was. If voting
+can't be opened (e.g. fewer than two people), the screen says why.
 
 ---
 

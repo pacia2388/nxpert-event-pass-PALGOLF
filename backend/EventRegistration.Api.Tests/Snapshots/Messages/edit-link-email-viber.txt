@@ -6,7 +6,7 @@ Subject: Edit your registration — Snapshot Open
 --- html ---
 <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;
      border:1px solid #e0e0e0;border-radius:12px;overflow:hidden">
-  <div style="background:#0f5fb8;color:#fff;padding:20px 28px">
+  <div style="background:#0d9488;color:#fff;padding:20px 28px">
 
     <h1 style="margin:0;font-size:20px">Edit your registration</h1>
   </div>
@@ -15,7 +15,7 @@ Subject: Edit your registration — Snapshot Open
            <p>Use the link below to review or update your response for
               <strong>Snapshot Open</strong>.</p>
            <p style="text-align:center;margin:24px 0">
-             <a href="http://localhost:4200/r/<guid>" style="background:#0f5fb8;color:#fff;text-decoration:none;
+             <a href="http://localhost:4200/r/<guid>" style="background:#0d9488;color:#fff;text-decoration:none;
                 padding:12px 22px;border-radius:8px;font-weight:600;display:inline-block">Edit your response</a>
            </p>
            <p style="color:#888;font-size:13px">If you didn't request this, you can ignore this email.</p>

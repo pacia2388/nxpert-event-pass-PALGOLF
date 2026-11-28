@@ -1,0 +1,62 @@
+:host {
+  display: block;
+  width: 100%;
+  max-width: 340px;
+}
+
+.rw-frame {
+  position: relative;
+  padding-top: 14px; // room for the pointer
+}
+
+.rw-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 3px 8px rgb(0 0 0 / 18%));
+}
+
+.rw-disc {
+  transform-origin: 100px 100px;
+  transform-box: view-box;
+  transition-property: transform;
+  transition-timing-function: cubic-bezier(0.12, 0.6, 0.12, 1);
+}
+
+.rw-label {
+  fill: #fff;
+  font-size: 7px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: rgb(0 0 0 / 25%);
+  stroke-width: 0.6px;
+
+  &.rw-small {
+    font-size: 4.5px;
+  }
+}
+
+.rw-empty {
+  fill: var(--mat-sys-surface-container, #eee);
+  stroke: var(--mat-sys-outline-variant, #ccc);
+}
+
+.rw-hub {
+  fill: #fff;
+  stroke: var(--pg-blue);
+  stroke-width: 3;
+}
+
+// Fixed pointer at the top; the slice under it wins.
+.rw-pointer {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 12px solid transparent;
+  border-right: 12px solid transparent;
+  border-top: 26px solid var(--pg-red);
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 30%));
+}

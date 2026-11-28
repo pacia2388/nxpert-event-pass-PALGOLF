@@ -39,7 +39,7 @@ public record LoginRequest(string Email, string Password);
 public record RegisterRequest(
     string FirstName, string? MiddleInitial, string LastName, string SenateNo,
     string Email, string Password, string? Phone, string? Organization, string? Level,
-    string? Photo, DateOnly? Birthdate);
+    string? Photo, DateOnly? Birthdate, string? Gender = null);
 public record AuthResponse(string Token, int UserId, string FullName, string Email, string Role,
     bool EmailVerified, bool VerificationRequired, string? SenateNo,
     string? FirstName, string? MiddleInitial, string? LastName, string? Level, string? PhotoUrl,
@@ -57,7 +57,7 @@ public record UserDto(
     // The team this user is a member of (null = none). Filled on the users list only.
     int? TeamId = null,
     // Only while the installation enables the field in user-fields.json.
-    string? Department = null, string? JobRole = null);
+    string? Department = null, string? JobRole = null, string? Gender = null);
 
 // Password is required on create, optional on update (blank = keep current).
 // Face: a JSON array of 128 floats (the face descriptor) captured during facial registration;
@@ -69,13 +69,15 @@ public record AdminUserUpsertRequest(
     bool CanConfirmRegistrations, string? Photo, string? Face, string? NotificationChannel,
     string? Username, DateOnly? Birthdate, [StringLength(2_000_000)] string? FacePhoto = null,
     string? Department = null,
-    string? JobRole = null);
+    string? JobRole = null,
+    string? Gender = null);
 
 // ---- Bulk user import (spreadsheet upload). Each created account gets the default password. ----
 public record UserImportRow(
     string? FirstName, string? MiddleInitial, string? LastName, string? SenateNo, string? Level,
     string? Email, string? Username, string? Organization, string? Phone, string? Role,
-    string? NotificationChannel, string? Birthdate, string? Department = null, string? JobRole = null);
+    string? NotificationChannel, string? Birthdate, string? Department = null, string? JobRole = null,
+    string? Gender = null);
 public record UserImportRequest(List<UserImportRow>? Rows);
 public record UserImportError(int Row, string Name, string Message);
 // Created accounts have no password until they follow the sent set-password link.
@@ -151,7 +153,7 @@ public record ProfileDto(
     int Id, string? FirstName, string? MiddleInitial, string? LastName, string? SenateNo,
     string? Level, string Email, string? Organization, string? Phone, string NotificationChannel,
     string? PhotoUrl, string Role, bool HasFace, DateOnly? Birthdate,
-    string? Department = null, string? JobRole = null);
+    string? Department = null, string? JobRole = null, string? Gender = null);
 
 // Password change is optional: supply CurrentPassword + NewPassword to change it.
 // NotificationChannel: "Email" (default) or "Viber". When "Viber", Phone is required.
@@ -162,7 +164,8 @@ public record ProfileUpdateRequest(
     string? NotificationChannel, string? Face, DateOnly? Birthdate,
     [StringLength(2_000_000)] string? FacePhoto = null,
     string? Department = null,
-    string? JobRole = null);
+    string? JobRole = null,
+    string? Gender = null);
 // Result of opening an invite magic-link (never signs in): a registered invitee is asked to sign
 // in, a guest is pre-filled with Email.
 public record InviteResolveResult(bool Registered, string Email, string EventSlug);

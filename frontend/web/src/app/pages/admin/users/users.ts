@@ -249,6 +249,7 @@ export class UsersComponent implements OnInit {
     const header = ['Name', 'Username', 'Email', 'ID No.', 'Chapter'];
     if (this.userFields.departmentEnabled()) header.push('Department');
     if (this.userFields.jobRoleEnabled()) header.push('Job role');
+    if (this.userFields.genderEnabled()) header.push('Gender');
     header.push('Role', 'Designation', 'Phone', 'Pass via', 'Can confirm', 'Birthdate');
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = rows.map((u) =>
@@ -260,6 +261,7 @@ export class UsersComponent implements OnInit {
         u.organization,
         ...(this.userFields.departmentEnabled() ? [u.department] : []),
         ...(this.userFields.jobRoleEnabled() ? [u.jobRole] : []),
+        ...(this.userFields.genderEnabled() ? [u.gender] : []),
         u.role,
         u.level,
         u.phone,

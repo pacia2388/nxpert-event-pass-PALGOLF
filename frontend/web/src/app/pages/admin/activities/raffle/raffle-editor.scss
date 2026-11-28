@@ -1,0 +1,192 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.re-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--pg-tint);
+}
+
+.re-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 24px;
+}
+
+.re-preview-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--pg-blue);
+  font-size: 12.5px;
+  font-weight: 700;
+
+  mat-icon {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.re-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--mat-sys-on-surface-variant, #555);
+  text-align: center;
+}
+
+.re-wheels {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 20px;
+  width: 100%;
+
+  app-raffle-wheel {
+    flex: 0 1 320px;
+  }
+}
+
+.re-section h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.re-muted {
+  margin: 0 0 8px;
+  color: var(--mat-sys-on-surface-variant, #666);
+  font-size: 14px;
+}
+
+// Prize rows and the add row share one set of columns: name | Qty | action.
+.re-prize,
+.re-prize-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px 140px;
+  align-items: center;
+  gap: 12px;
+}
+
+.re-prize {
+  padding: 4px 0;
+}
+
+.re-prize-add {
+  margin-top: 8px;
+}
+
+.re-dup {
+  margin: 6px 0 0 4px;
+  font-size: 13px;
+  color: var(--mat-sys-error, #c62828);
+}
+
+.re-prize-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding-left: 4px;
+}
+
+.re-prize-icon {
+  flex: none;
+  color: var(--pg-blue);
+}
+
+.re-prize-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.re-prize-awarded {
+  font-size: 13px;
+  color: var(--mat-sys-on-surface-variant, #666);
+  white-space: nowrap;
+}
+
+.re-qty {
+  width: 100%;
+}
+
+.re-prize-action {
+  justify-self: center;
+}
+
+// Same height as the outlined fields beside it.
+.re-prize-add-btn {
+  width: 100%;
+  height: 56px;
+}
+
+@media (max-width: 600px) {
+  .re-prize,
+  .re-prize-add {
+    grid-template-columns: minmax(0, 1fr) 84px auto;
+    gap: 8px;
+  }
+  .re-prize-add-btn {
+    width: auto;
+  }
+}
+
+.re-prize-new {
+  flex: 1 1 220px;
+}
+
+.re-draws {
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--mat-sys-outline-variant, #ddd);
+  border-radius: 10px;
+}
+
+.re-draw {
+  display: grid;
+  grid-template-columns: 130px 1fr auto;
+  gap: 12px;
+  padding: 8px 12px;
+  font-size: 14px;
+
+  & + .re-draw {
+    border-top: 1px solid var(--mat-sys-outline-variant, #eee);
+  }
+}
+
+.re-draw-time {
+  color: var(--mat-sys-on-surface-variant, #666);
+}
+
+.re-draw-name {
+  font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .re-draw {
+    grid-template-columns: 1fr auto;
+
+    .re-draw-time {
+      grid-column: 1 / -1;
+      font-size: 12px;
+    }
+  }
+}

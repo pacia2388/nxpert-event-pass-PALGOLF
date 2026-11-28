@@ -63,6 +63,10 @@ export class RealtimeService {
   /** Progress of a composed invitation / mail-plan day, sent after each SMTP batch. */
   readonly mailSendProgress$ = this.mailSendProgressSubject.asObservable();
 
+  private nominationChangedSubject = new Subject<number>();
+  /** A nomination's live board changed (a ballot, open or close): its activity id. Admins only. */
+  readonly nominationChanged$ = this.nominationChangedSubject.asObservable();
+
   constructor() {
     // Connect/disconnect as the auth state changes.
     effect(() => {
@@ -130,6 +134,9 @@ export class RealtimeService {
     );
     conn.on('mailSendProgress', (n: MailSendProgressNotice) =>
       this.mailSendProgressSubject.next(n),
+    );
+    conn.on('nominationChanged', (activityId: number) =>
+      this.nominationChangedSubject.next(activityId),
     );
     conn.onreconnected(() => this.connected.set(true));
     conn.onreconnecting(() => this.connected.set(false));

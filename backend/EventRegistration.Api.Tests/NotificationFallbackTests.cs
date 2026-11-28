@@ -177,7 +177,15 @@ public class OutboxRuleTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        // Best effort: a virus scanner can still hold a file just written, which must not fail the test.
+        try
+        {
+            if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Left in %TEMP%; harmless.
+        }
     }
 
     private static readonly MobilePart[] HelloPart = [new("Hi", "Hello")];

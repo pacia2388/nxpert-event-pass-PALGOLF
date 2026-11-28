@@ -1,0 +1,171 @@
+<div class="ap-tools">
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ap-emails">
+    <mat-label>Add users by email</mat-label>
+    <input
+      matInput
+      [ngModel]="emailText()"
+      (ngModelChange)="emailText.set($event)"
+      [matAutocomplete]="contactAuto"
+      (keydown.enter)="$event.preventDefault(); addEmails()"
+      placeholder="name@example.com, *@company.com"
+      [disabled]="busy()"
+    />
+    <mat-autocomplete #contactAuto="matAutocomplete">
+      @for (c of suggestions(); track c.id) {
+        <!-- The value is the whole box text, so picking replaces only the word being typed. -->
+        <mat-option [value]="withSuggestion(c)">
+          <span class="ap-opt-name">{{ c.fullName }}</span>
+          <span class="ap-opt-email">{{ c.email }}</span>
+        </mat-option>
+      }
+    </mat-autocomplete>
+    <button
+      mat-icon-button
+      matSuffix
+      type="button"
+      aria-label="Add these emails"
+      matTooltip="Add"
+      (click)="addEmails()"
+      [disabled]="busy() || !emailText().trim()"
+    >
+      <mat-icon>person_add</mat-icon>
+    </button>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ap-events">
+    <mat-label>Add event attendees</mat-label>
+    <mat-select [ngModel]="null" (ngModelChange)="addEvent($event)" [disabled]="busy()">
+      @for (ev of events(); track ev.id) {
+        <mat-option [value]="ev.id">{{ ev.title }}</mat-option>
+      } @empty {
+        <mat-option disabled>No events</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ap-copy">
+    <mat-label>Copy list from</mat-label>
+    <mat-select
+      [ngModel]="null"
+      (ngModelChange)="copyFrom($event)"
+      (openedChange)="$event && loadOtherActivities()"
+      [disabled]="busy()"
+    >
+      @for (a of otherActivities(); track a.id) {
+        <mat-option [value]="a.id"
+          >{{ a.title }} ({{ a.kind }}, {{ a.participantCount }})</mat-option
+        >
+      } @empty {
+        <mat-option disabled>No other lists</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+
+  <button
+    mat-stroked-button
+    type="button"
+    class="ap-guest"
+    (click)="openExternal()"
+    [disabled]="busy()"
+  >
+    <mat-icon>person_add_alt</mat-icon> Guest
+  </button>
+</div>
+
+<div class="ap-count">
+  {{ participants().length }} {{ participants().length === 1 ? 'person' : 'people' }}
+  @if (kind() === 'Raffle') {
+    · {{ totalEntries() }} {{ totalEntries() === 1 ? 'entry' : 'entries' }}
+  }
+</div>
+
+<div class="ap-list" role="list">
+  @for (p of participants(); track p.id) {
+    <div class="ap-row" role="listitem">
+      <app-avatar [name]="p.name" [photo]="photos()[p.id]" [size]="36" />
+      <div class="ap-who">
+        <span class="ap-name">
+          {{ p.name }}
+          @if (p.external) {
+            <span class="ap-tag">Guest</span>
+          }
+          @if (p.hasWon) {
+            <span class="ap-tag ap-won">Won</span>
+          }
+        </span>
+        <span class="ap-email">{{ p.email }}</span>
+      </div>
+
+      @if (kind() === 'Raffle') {
+        <div class="ap-entries" aria-label="Entries">
+          <button
+            mat-icon-button
+            type="button"
+            [attr.aria-label]="'One entry less for ' + p.name"
+            (click)="setEntries(p, p.entries - 1)"
+            [disabled]="p.entries < 1"
+          >
+            <mat-icon>remove</mat-icon>
+          </button>
+          <span class="ap-entry-count" [matTooltip]="p.entries ? '' : 'Off the wheel'">{{
+            p.entries
+          }}</span>
+          <button
+            mat-icon-button
+            type="button"
+            [attr.aria-label]="'One entry more for ' + p.name"
+            (click)="setEntries(p, p.entries + 1)"
+            [disabled]="p.entries >= 1000"
+          >
+            <mat-icon>add</mat-icon>
+          </button>
+        </div>
+      } @else {
+        <span class="ap-status" [class]="'st-' + p.inviteStatus.toLowerCase()">
+          @if (p.submittedAt) {
+            Voted
+          } @else if (p.inviteStatus === 'Pending') {
+            Not sent
+          } @else {
+            {{ p.inviteStatus }}
+          }
+        </span>
+        @if (canSendLinks()) {
+          <button
+            mat-icon-button
+            type="button"
+            [attr.aria-label]="'Send the link to ' + p.name + ' again'"
+            matTooltip="Send link again"
+            (click)="resend(p)"
+          >
+            <mat-icon>send</mat-icon>
+          </button>
+        }
+      }
+
+      <!-- A raffle winner stays on record; the wrapper keeps the tooltip on a disabled button. -->
+      <span
+        [matTooltip]="
+          p.hasWon
+            ? 'Already won, so they stay on the list. Use - to take them off the wheel.'
+            : 'Remove'
+        "
+      >
+        <button
+          mat-icon-button
+          type="button"
+          class="ap-remove"
+          [attr.aria-label]="'Remove ' + p.name"
+          [disabled]="p.hasWon"
+          (click)="remove(p)"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      </span>
+    </div>
+  } @empty {
+    <p class="ap-empty">
+      No one yet. Add users by email, an event's attendees, or a guest.
+    </p>
+  }
+</div>

@@ -1,10 +1,13 @@
 {
-  "// UserFields": "Optional profile fields for this installation. On or off for Department and JobRole; a disabled field is ignored on input and not shown. Edits apply without a restart.",
+  "// UserFields": "Optional profile fields for this installation. On or off for Department, JobRole and Gender (Male / Female); a disabled field is ignored on input and not shown. Edits apply without a restart.",
   "UserFields": {
     "Department": {
       "Enabled": true
     },
     "JobRole": {
+      "Enabled": true
+    },
+    "Gender": {
       "Enabled": true
     }
   }

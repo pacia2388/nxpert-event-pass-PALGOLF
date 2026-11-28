@@ -203,6 +203,16 @@
       <input matInput name="jobRole" [(ngModel)]="jobRole" [maxlength]="userFields.jobRoleMax()" />
     </mat-form-field>
   }
+  @if (userFields.genderEnabled()) {
+    <mat-form-field appearance="outline" class="span-2">
+      <mat-label>Gender</mat-label>
+      <mat-select name="gender" [(ngModel)]="gender">
+        <mat-option value="">Not given</mat-option>
+        <mat-option value="Male">Male</mat-option>
+        <mat-option value="Female">Female</mat-option>
+      </mat-select>
+    </mat-form-field>
+  }
 
   <mat-form-field appearance="outline">
     <mat-label>Send pass via</mat-label>

@@ -1,0 +1,73 @@
+<h2 mat-dialog-title>Add a person outside the user list</h2>
+<form #form="ngForm" (ngSubmit)="form.valid && save()">
+  <mat-dialog-content class="xp-body">
+    <div class="xp-photo">
+      <app-avatar [name]="name" [photo]="photo()" [size]="72" />
+      <div class="xp-photo-actions">
+        <button mat-stroked-button type="button" (click)="picker.click()">
+          <mat-icon>add_a_photo</mat-icon> {{ photo() ? 'Change photo' : 'Add photo' }}
+        </button>
+        @if (photo()) {
+          <button mat-button type="button" (click)="photo.set(null)">Remove</button>
+        }
+        <input #picker type="file" accept="image/*" hidden (change)="onPhotoSelected($event)" />
+        @if (photoError(); as err) {
+          <span class="xp-error">{{ err }}</span>
+        }
+      </div>
+    </div>
+
+    <mat-form-field appearance="outline">
+      <mat-label>Name</mat-label>
+      <input
+        matInput
+        name="name"
+        [(ngModel)]="name"
+        #nameCtrl="ngModel"
+        required
+        minlength="2"
+        maxlength="200"
+        cdkFocusInitial
+      />
+      @if (nameCtrl.hasError('required')) {
+        <mat-error>Name is required.</mat-error>
+      } @else if (nameCtrl.hasError('minlength')) {
+        <mat-error>Name must be at least 2 characters.</mat-error>
+      }
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>Email</mat-label>
+      <input
+        matInput
+        type="email"
+        name="email"
+        [(ngModel)]="email"
+        #emailCtrl="ngModel"
+        required
+        email
+        maxlength="256"
+      />
+      @if (emailCtrl.hasError('required')) {
+        <mat-error>Email is required.</mat-error>
+      } @else if (emailCtrl.hasError('email')) {
+        <mat-error>Enter a valid email.</mat-error>
+      }
+    </mat-form-field>
+
+    @if (userFields.genderEnabled()) {
+      <mat-form-field appearance="outline">
+        <mat-label>Gender</mat-label>
+        <mat-select name="gender" [(ngModel)]="gender">
+          <mat-option value="">Not given</mat-option>
+          <mat-option value="Male">Male</mat-option>
+          <mat-option value="Female">Female</mat-option>
+        </mat-select>
+      </mat-form-field>
+    }
+  </mat-dialog-content>
+  <mat-dialog-actions align="end">
+    <button mat-button type="button" mat-dialog-close>Cancel</button>
+    <button mat-flat-button color="primary" type="submit">Add</button>
+  </mat-dialog-actions>
+</form>

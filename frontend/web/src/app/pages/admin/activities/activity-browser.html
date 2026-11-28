@@ -1,0 +1,119 @@
+<section class="act-card act-main">
+  @if (selected(); as a) {
+    <div class="ab-head">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ab-title">
+        <mat-label>Title</mat-label>
+        <input matInput [(ngModel)]="title" maxlength="300" (keydown.enter)="saveTitle()" />
+      </mat-form-field>
+      <button
+        mat-stroked-button
+        type="button"
+        (click)="saveTitle()"
+        [disabled]="title.trim() === a.title"
+      >
+        <mat-icon>save</mat-icon> Save title
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        class="ab-remove"
+        matTooltip="Delete"
+        [attr.aria-label]="'Delete ' + a.title"
+        (click)="remove(a)"
+      >
+        <mat-icon>delete_outline</mat-icon>
+      </button>
+    </div>
+    <ng-content />
+  } @else {
+    <!-- Blank entry: nothing picked yet. -->
+    <form class="ab-blank" (ngSubmit)="create()">
+      <mat-icon class="ab-blank-icon">{{ icon() }}</mat-icon>
+      <h2>New {{ noun() }}</h2>
+      <p class="ab-muted">
+        Give it a title, or leave it blank for a dated one. Pick a saved {{ noun() }} on the right
+        to continue it.
+      </p>
+      <div class="ab-head">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ab-title">
+          <mat-label>Title</mat-label>
+          <input
+            matInput
+            name="newTitle"
+            [(ngModel)]="newTitle"
+            maxlength="300"
+            [placeholder]="kind() + ' – ' + (today | date: 'd MMM y')"
+          />
+        </mat-form-field>
+        <button mat-flat-button color="primary" type="submit" [disabled]="busy()">
+          <mat-icon>add</mat-icon> Create {{ noun() }}
+        </button>
+      </div>
+    </form>
+  }
+</section>
+
+<aside class="act-card ab-list">
+  <div class="ab-list-head">
+    <h2>Saved {{ noun() }}s</h2>
+    <span class="status-pill brand">{{ items().length }}</span>
+    <span class="ab-spacer"></span>
+    <button
+      mat-icon-button
+      type="button"
+      [matTooltip]="'New ' + noun()"
+      [attr.aria-label]="'New ' + noun()"
+      (click)="selected.set(null)"
+    >
+      <mat-icon>add</mat-icon>
+    </button>
+  </div>
+  @for (it of items(); track it.id) {
+    <div class="ab-row" [class.active]="it.id === selected()?.id">
+      <button
+        type="button"
+        class="ab-row-main"
+        [attr.aria-current]="it.id === selected()?.id"
+        (click)="pick(it.id)"
+      >
+        <span class="ab-row-icon"
+          ><mat-icon>{{ icon() }}</mat-icon></span
+        >
+        <span class="ab-row-text">
+          <strong>{{ it.title }}</strong>
+          <span class="ab-muted">
+            {{ it.participantCount }} {{ it.participantCount === 1 ? 'person' : 'people' }} ·
+            {{ it.createdAt | date: 'd MMM y' }}
+          </span>
+          @if (it.kind === 'Nomination') {
+            <span [class]="'status-pill ' + statusClass(it.status)">{{ it.status }}</span>
+          }
+        </span>
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        class="ab-play"
+        [matTooltip]="
+          it.kind === 'Raffle' ? 'Play (full screen)' : 'Open voting and show the live board'
+        "
+        [attr.aria-label]="'Play ' + it.title"
+        (click)="playActivity.emit(it.id)"
+      >
+        <mat-icon>play_circle</mat-icon>
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        class="ab-remove"
+        matTooltip="Delete"
+        [attr.aria-label]="'Delete ' + it.title"
+        (click)="remove(it)"
+      >
+        <mat-icon>delete_outline</mat-icon>
+      </button>
+    </div>
+  } @empty {
+    <p class="ab-muted ab-empty">{{ loading() ? 'Loading…' : 'None saved yet.' }}</p>
+  }
+</aside>

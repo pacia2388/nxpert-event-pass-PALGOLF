@@ -75,6 +75,19 @@ import {
   MailPlanSaveRequest,
   MailPlanSendDto,
   MailLimits,
+  Activity,
+  ActivityKind,
+  ActivityListItem,
+  ActivityParticipant,
+  ActivityUpdate,
+  ExternalParticipantRequest,
+  NominationLive,
+  NominationResultPlace,
+  ParticipantAddResult,
+  PublicNomination,
+  RaffleDraw,
+  RafflePrize,
+  RaffleSpinResult,
 } from './models';
 
 /** Viber broadcast outcome: numbers reached by Viber, registrants emailed instead, numbers not reached. */
@@ -854,6 +867,130 @@ export class ApiService {
   }
   createVoucher(ticketNumber: string): Observable<Voucher> {
     return this.http.post<Voucher>(this.url('/api/vouchers'), { ticketNumber });
+  }
+
+  // ---- Activities (admin): raffles and nominations ----
+  activities(kind: ActivityKind): Observable<ActivityListItem[]> {
+    return this.http.get<ActivityListItem[]>(this.url(`/api/activities?kind=${kind}`));
+  }
+  activity(id: number): Observable<Activity> {
+    return this.http.get<Activity>(this.url(`/api/activities/${id}`));
+  }
+  createActivity(kind: ActivityKind, title?: string): Observable<Activity> {
+    return this.http.post<Activity>(this.url('/api/activities'), { kind, title: title ?? null });
+  }
+  updateActivity(id: number, body: ActivityUpdate): Observable<Activity> {
+    return this.http.put<Activity>(this.url(`/api/activities/${id}`), body);
+  }
+  deleteActivity(id: number): Observable<void> {
+    return this.http.delete<void>(this.url(`/api/activities/${id}`));
+  }
+  activityParticipants(id: number): Observable<ActivityParticipant[]> {
+    return this.http.get<ActivityParticipant[]>(this.url(`/api/activities/${id}/participants`));
+  }
+  /** Participant id -> photo data URL, only for those that have one. */
+  activityPhotos(id: number): Observable<Record<number, string>> {
+    return this.http.get<Record<number, string>>(this.url(`/api/activities/${id}/photos`));
+  }
+  addActivityParticipants(id: number, emails: string[]): Observable<ParticipantAddResult> {
+    return this.http.post<ParticipantAddResult>(this.url(`/api/activities/${id}/participants`), {
+      emails,
+    });
+  }
+  addActivityParticipantsFromEvent(id: number, eventId: number): Observable<ParticipantAddResult> {
+    return this.http.post<ParticipantAddResult>(
+      this.url(`/api/activities/${id}/participants/from-event`),
+      { eventId },
+    );
+  }
+  addExternalParticipant(
+    id: number,
+    body: ExternalParticipantRequest,
+  ): Observable<ActivityParticipant> {
+    return this.http.post<ActivityParticipant>(
+      this.url(`/api/activities/${id}/participants/external`),
+      body,
+    );
+  }
+  copyActivityParticipants(id: number, sourceId: number): Observable<ParticipantAddResult> {
+    return this.http.post<ParticipantAddResult>(
+      this.url(`/api/activities/${id}/participants/from-activity/${sourceId}`),
+      {},
+    );
+  }
+  /** Raffle +/-; 0 removes the person. */
+  setParticipantEntries(id: number, participantId: number, entries: number): Observable<void> {
+    return this.http.patch<void>(this.url(`/api/activities/${id}/participants/${participantId}`), {
+      entries,
+    });
+  }
+  removeActivityParticipant(id: number, participantId: number): Observable<void> {
+    return this.http.delete<void>(this.url(`/api/activities/${id}/participants/${participantId}`));
+  }
+  addRafflePrize(id: number, name: string, quantity: number): Observable<RafflePrize> {
+    return this.http.post<RafflePrize>(this.url(`/api/activities/${id}/prizes`), {
+      name,
+      quantity,
+    });
+  }
+  updateRafflePrize(
+    id: number,
+    prizeId: number,
+    name: string,
+    quantity: number,
+  ): Observable<RafflePrize> {
+    return this.http.put<RafflePrize>(this.url(`/api/activities/${id}/prizes/${prizeId}`), {
+      name,
+      quantity,
+    });
+  }
+  deleteRafflePrize(id: number, prizeId: number): Observable<void> {
+    return this.http.delete<void>(this.url(`/api/activities/${id}/prizes/${prizeId}`));
+  }
+  spinRaffle(id: number, prizeId: number | null): Observable<RaffleSpinResult> {
+    return this.http.post<RaffleSpinResult>(this.url(`/api/activities/${id}/spin`), { prizeId });
+  }
+  raffleDraws(id: number): Observable<RaffleDraw[]> {
+    return this.http.get<RaffleDraw[]>(this.url(`/api/activities/${id}/draws`));
+  }
+  openNomination(id: number): Observable<Activity> {
+    return this.http.post<Activity>(this.url(`/api/activities/${id}/open`), {});
+  }
+  closeNomination(id: number): Observable<Activity> {
+    return this.http.post<Activity>(this.url(`/api/activities/${id}/close`), {});
+  }
+  sendNominationLinks(id: number): Observable<{ sent: number }> {
+    return this.http.post<{ sent: number }>(this.url(`/api/activities/${id}/invites/send`), {});
+  }
+  resendNominationLink(id: number, participantId: number): Observable<{ sent: number }> {
+    return this.http.post<{ sent: number }>(
+      this.url(`/api/activities/${id}/invites/${participantId}/send`),
+      {},
+    );
+  }
+  nominationLive(id: number): Observable<NominationLive> {
+    return this.http.get<NominationLive>(this.url(`/api/activities/${id}/live`));
+  }
+  nominationResults(id: number): Observable<NominationResultPlace[]> {
+    return this.http.get<NominationResultPlace[]>(this.url(`/api/activities/${id}/results`));
+  }
+  // Public ballot (personal link, no sign-in).
+  publicNomination(token: string): Observable<PublicNomination> {
+    return this.http.get<PublicNomination>(
+      this.url(`/api/nominations/${encodeURIComponent(token)}`),
+    );
+  }
+  publicNominationPhotos(token: string, ids: number[] = []): Observable<Record<number, string>> {
+    const query = ids.length ? `?ids=${ids.join(',')}` : '';
+    return this.http.get<Record<number, string>>(
+      this.url(`/api/nominations/${encodeURIComponent(token)}/photos${query}`),
+    );
+  }
+  submitNomination(token: string, nomineeIds: number[]): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(
+      this.url(`/api/nominations/${encodeURIComponent(token)}`),
+      { nomineeIds },
+    );
   }
 }
 

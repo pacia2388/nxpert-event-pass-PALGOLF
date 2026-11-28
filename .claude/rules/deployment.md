@@ -15,7 +15,7 @@ Source: `deploy-iis` skill.
   never overwrites it: copy it once on a new install and never delete it (no `robocopy /MIR`).
   Steps: `documentation/configuration-and-publishing.md`.
 - **`user-fields.json`** (API site root, source `backend/EventRegistration.Api/user-fields.json`)
-  turns the optional **Department** and **Job role** fields on or off per installation. `dotnet
+  turns the optional **Department**, **Job role** and **Gender** fields on or off per installation. `dotnet
   publish` leaves it out, so copy it once on a new install and never delete it; edits apply
   without a restart.
 - **`menu.json`** (App site root, source `frontend/web/public/menu.json`) switches menus off for

@@ -107,6 +107,7 @@ public class User
     // Optional per-installation fields (user-fields.json): ignored while switched off.
     [MaxLength(UserFieldOptions.DepartmentMaxLength)] public string? Department { get; set; }
     [MaxLength(UserFieldOptions.JobRoleMaxLength)] public string? JobRole { get; set; }
+    [MaxLength(UserFieldOptions.GenderMaxLength)] public string? Gender { get; set; }
     // Nullable so accounts created before this field existed stay valid; the UI requires it.
     public DateOnly? Birthdate { get; set; }
     // Where to deliver the entry pass + notifications: "Email" (default) or "Viber".
@@ -485,5 +486,107 @@ public class Voucher
     public int UserId { get; set; }
     public User? User { get; set; }
     [MaxLength(30)] public string TicketNumber { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+}
+
+// ---- Activities (admin): raffles and nominations ----
+
+public static class ActivityKinds
+{
+    public const string Raffle = "Raffle";
+    public const string Nomination = "Nomination";
+    public static bool IsValid(string? kind) => kind is Raffle or Nomination;
+}
+
+// Raffles stay Draft; a nomination's public links work only while Open.
+public static class ActivityStatus
+{
+    public const string Draft = "Draft";
+    public const string Open = "Open";
+    public const string Closed = "Closed";
+}
+
+// A saved raffle wheel or nomination. Kind-specific settings live on the same row.
+public class Activity
+{
+    public const int MaxWheels = 10;
+    public const int MaxPlaces = 10;
+
+    public int Id { get; set; }
+    [MaxLength(20)] public string Kind { get; set; } = ActivityKinds.Raffle;
+    [MaxLength(300)] public string Title { get; set; } = "";
+    [MaxLength(20)] public string Status { get; set; } = ActivityStatus.Draft;
+    // Raffle: wheels spun together; each picks a different winner from the one shared pool.
+    public int WheelCount { get; set; } = 1;
+    // Nomination: picks allowed per ballot, and places shown (1st, 2nd, ...).
+    public int MaxPicks { get; set; } = 1;
+    public int Places { get; set; } = 1;
+    public DateTime CreatedAt { get; set; }
+    public int? CreatedByUserId { get; set; }
+    public List<ActivityParticipant> Participants { get; set; } = new();
+    public List<RafflePrize> Prizes { get; set; } = new();
+}
+
+// One person in an activity's pool, identified by email. A system user (UserId set) or an
+// external person (name, email, optional photo and gender kept here).
+public class ActivityParticipant
+{
+    public int Id { get; set; }
+    public int ActivityId { get; set; }
+    public Activity? Activity { get; set; }
+    public int? UserId { get; set; }
+    public User? User { get; set; }
+    [MaxLength(256)] public string Email { get; set; } = "";
+    [MaxLength(200)] public string Name { get; set; } = "";
+    [MaxLength(40)] public string? Phone { get; set; }
+    [MaxLength(UserFieldOptions.GenderMaxLength)] public string? Gender { get; set; }
+    // External participants only; a user's photo is read from User.PhotoUrl.
+    public string? PhotoUrl { get; set; }
+    // Raffle: slices on the wheel (a higher number = a higher chance).
+    public int Entries { get; set; } = 1;
+    // Nomination: this person's one-time ballot link (same scheme as feedback links).
+    public Guid Token { get; set; } = Guid.NewGuid();
+    [MaxLength(20)] public string InviteStatus { get; set; } = FeedbackRecipientStatus.Pending;
+    public DateTime? SentAt { get; set; }
+    public DateTime? SubmittedAt { get; set; }
+}
+
+public class RafflePrize
+{
+    public int Id { get; set; }
+    public int ActivityId { get; set; }
+    public Activity? Activity { get; set; }
+    [MaxLength(200)] public string Name { get; set; } = "";
+    public int Quantity { get; set; } = 1;
+    public int Awarded { get; set; }
+    public int SortOrder { get; set; }
+}
+
+// A recorded raffle winner. Name, email and prize are copied so the record survives edits.
+public class RaffleDraw
+{
+    public int Id { get; set; }
+    public int ActivityId { get; set; }
+    public Activity? Activity { get; set; }
+    public int? ParticipantId { get; set; }
+    [MaxLength(200)] public string WinnerName { get; set; } = "";
+    [MaxLength(256)] public string WinnerEmail { get; set; } = "";
+    public int? PrizeId { get; set; }
+    [MaxLength(200)] public string? PrizeName { get; set; }
+    // Groups the winners of one spin (one per wheel).
+    public Guid SpinId { get; set; }
+    public int WheelIndex { get; set; }
+    public DateTime DrawnAt { get; set; }
+    public int? DrawnByUserId { get; set; }
+}
+
+// One pick on a nomination ballot. Submitting again replaces the voter's picks.
+public class NominationVote
+{
+    public int Id { get; set; }
+    public int ActivityId { get; set; }
+    public Activity? Activity { get; set; }
+    public int VoterParticipantId { get; set; }
+    public int NomineeParticipantId { get; set; }
     public DateTime CreatedAt { get; set; }
 }

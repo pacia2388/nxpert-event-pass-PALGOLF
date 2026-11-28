@@ -246,8 +246,65 @@ export function fromThemeFile(file: ThemeFile): ThemeDefinition {
 }
 
 /**
+ * The look when appSettings.json names no theme or its file can't be read: NXPass (same values as
+ * theme.nxpass.json), without its name and footer, so appSettings.json's wording stays.
+ */
+export const NXPASS_THEME: ThemeDefinition = {
+  ...fromThemeFile({
+    base: 'NXPass',
+    colors: {
+      primary: '#0d9488',
+      primaryDeep: '#0f766e',
+      primaryContainer: '#ccf2ec',
+      onPrimaryContainer: '#064e46',
+      secondaryContainer: '#e6f6f3',
+      onSecondaryContainer: '#0f766e',
+      tertiary: '#16a34a',
+      navy: '#064e46',
+      navyMid: '#0f766e',
+      sky: '#0d9488',
+      accent: '#3dbb8a',
+      gold: '#7dd36a',
+      ink: '#0f172a',
+      inkSoft: '#475569',
+      line: '#cfe3dd',
+      appBackground: '#f1f7f4',
+      surfaceLow: '#f8fbfa',
+      surfaceHigh: '#f1f6f4',
+      surfaceHighest: '#e8efec',
+      tint: '#e6f6f3',
+      tintSoft: '#f3fbf8',
+      browserBar: '#0d9488',
+    },
+    gradients: {
+      brand: 'linear-gradient(135deg, #0d9488 0%, #22c55e 100%)',
+      brandSoft: 'linear-gradient(135deg, #e6f7f4 0%, #eafaf0 100%)',
+      header: 'linear-gradient(90deg, #0d9488 0%, #3dbb8a 55%, #7dd36a 100%)',
+      progress: 'linear-gradient(90deg, #0d9488, #3dbb8a 55%, #7dd36a)',
+      button: 'linear-gradient(135deg, #0d9488 0%, #22b07d 100%)',
+    },
+    fonts: { display: "'Roboto', sans-serif", stylesheet: null },
+    layout: { buttons: 'gradient', footer: 'glass', authBackground: 'glow', loginImage: 'logo' },
+    logos: {
+      favicon: 'themes/nxpass/favicon.ico',
+      tabIcon: 'themes/nxpass/tab-192.png',
+      appleTouchIcon: 'themes/nxpass/tab-192.png',
+      header: null,
+      loginImage: 'themes/nxpass/logo.png',
+    },
+    login: {
+      imageAlt: 'NXPass logo',
+      title: 'NXPass',
+      lines: ['Events, check-ins and passes, all in one place.'],
+      caption: 'Event Management',
+    },
+  }),
+  source: 'default',
+};
+
+/**
  * Reads and applies the theme file appSettings.json names. Never fails: a problem gives the
- * PALGOLF look. The file sits beside index.html, as trusted as appSettings.json itself.
+ * NXPass look. The file sits beside index.html, as trusted as appSettings.json itself.
  */
 export async function loadTheme(): Promise<void> {
   try {
@@ -258,6 +315,6 @@ export async function loadTheme(): Promise<void> {
   } catch (err) {
     // IIS answers a missing file with index.html, which is not JSON.
     console.warn('Theme not loaded; using the default look.', err);
-    applyTheme(PALGOLF_THEME);
+    applyTheme(NXPASS_THEME);
   }
 }

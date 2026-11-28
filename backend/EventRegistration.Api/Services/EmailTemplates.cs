@@ -194,6 +194,19 @@ public static class EmailTemplates
            <p style=""color:#888;font-size:13px"">Or paste this link: {E(feedbackUrl)}</p>
            <p style=""color:#888;font-size:13px"">This link is only for you; open it again to change your answer.</p>");
 
+    // A nomination ballot: the link is personal, so a second visit edits the same answer.
+    public static string NominationInvite(string title, string name, string url) => Shell(
+        "Your nomination ballot",
+        $@"<p>Hi {E(name)},</p>
+           <p>You are invited to vote in <strong>{E(title)}</strong>.</p>
+           <p style=""text-align:center;margin:28px 0"">
+             <a href=""{E(url)}"" style=""background:{Accent};color:#fff;text-decoration:none;
+                padding:12px 28px;border-radius:8px;display:inline-block;font-weight:600"">
+                Vote now</a>
+           </p>
+           <p style=""color:#888;font-size:13px"">Or paste this link: {E(url)}</p>
+           <p style=""color:#888;font-size:13px"">This link is only for you; open it again to change your vote while voting is open.</p>");
+
     // Single-use link to choose a password for an account someone else created.
     public static string PasswordSetup(string name, string setUrl, int validHours) => Shell(
         "Set your password",

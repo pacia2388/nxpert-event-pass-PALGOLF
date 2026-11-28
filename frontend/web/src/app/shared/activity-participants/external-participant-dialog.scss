@@ -1,0 +1,25 @@
+.xp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: min(380px, 80vw);
+}
+
+.xp-photo {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.xp-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.xp-error {
+  color: var(--pg-red);
+  font-size: 13px;
+}

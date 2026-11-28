@@ -1,0 +1,107 @@
+<div class="nm-shell">
+  <mat-card class="nm-card">
+    @if (loading()) {
+      <div class="nm-center"><mat-spinner diameter="36"></mat-spinner></div>
+    } @else if (!info()) {
+      <div class="nm-center">
+        <mat-icon class="nm-icon">link_off</mat-icon>
+        <h1>This nomination link is invalid</h1>
+        <p class="muted">Ask the organizer to send you a new one.</p>
+        <a mat-flat-button color="primary" routerLink="/login">Go to sign in</a>
+      </div>
+    } @else if (info()!.status !== 'Open') {
+      <div class="nm-center">
+        <mat-icon class="nm-icon">event_busy</mat-icon>
+        <h1>{{ info()!.title }}</h1>
+        <p class="muted">This nomination is no longer available.</p>
+      </div>
+    } @else if (done()) {
+      <div class="nm-center">
+        <mat-icon class="nm-icon">check_circle</mat-icon>
+        <h1>Thank you!</h1>
+        <p class="muted">Your vote is saved. You can change it while voting is open.</p>
+        <button mat-stroked-button type="button" (click)="edit()">Change my vote</button>
+      </div>
+    } @else {
+      @let i = info()!;
+      <header class="nm-head">
+        <mat-icon class="nm-icon">how_to_vote</mat-icon>
+        <div>
+          <h1>{{ i.title }}</h1>
+          <p class="muted">
+            {{
+              i.maxPicks === 1 ? 'Choose one person.' : 'Choose up to ' + i.maxPicks + ' people.'
+            }}
+          </p>
+        </div>
+      </header>
+
+      @if (i.submitted) {
+        <p class="nm-note">You already voted. Sending again replaces your earlier vote.</p>
+      }
+
+      <div class="nm-bar">
+        <span class="muted">{{ picks().length }} of {{ i.maxPicks }} chosen</span>
+        @if (hasPhotos()) {
+          <mat-slide-toggle [checked]="showAll()" (change)="setShowAll($event.checked)">
+            Show all photos
+          </mat-slide-toggle>
+        }
+      </div>
+
+      <div class="nm-list" role="group" [attr.aria-label]="'Choose up to ' + i.maxPicks">
+        @for (n of i.nominees; track n.id) {
+          @let on = picks().includes(n.id);
+          <div class="nm-row" [class.on]="on">
+            @if (n.hasPhoto) {
+              <button
+                type="button"
+                class="nm-photo-btn"
+                [attr.aria-label]="
+                  (shown().has(n.id) ? 'Hide photo of ' : 'Show photo of ') + n.name
+                "
+                [attr.aria-pressed]="shown().has(n.id)"
+                (click)="togglePhoto(n.id)"
+              >
+                <app-avatar
+                  [name]="n.name"
+                  [photo]="shown().has(n.id) ? photos()[n.id] : null"
+                  [size]="44"
+                />
+              </button>
+            } @else {
+              <app-avatar [name]="n.name" [size]="44" />
+            }
+            <button
+              type="button"
+              class="nm-pick"
+              role="checkbox"
+              [attr.aria-checked]="on"
+              [disabled]="!on && full() && i.maxPicks > 1"
+              (click)="toggle(n.id)"
+            >
+              <span class="nm-name">{{ n.name }}</span>
+              <mat-icon>{{ on ? 'check_circle' : 'radio_button_unchecked' }}</mat-icon>
+            </button>
+          </div>
+        } @empty {
+          <p class="muted">No one to choose yet.</p>
+        }
+      </div>
+
+      @if (error()) {
+        <p class="nm-error" role="alert">{{ error() }}</p>
+      }
+
+      <button
+        mat-flat-button
+        color="primary"
+        class="nm-submit"
+        (click)="submit()"
+        [disabled]="!picks().length || saving()"
+      >
+        {{ saving() ? 'Saving…' : i.submitted ? 'Update my vote' : 'Submit my vote' }}
+      </button>
+    }
+  </mat-card>
+</div>

@@ -125,6 +125,21 @@ public static class BuiltInThemes
         },
     };
 
+    /// <summary>
+    /// The look when no theme file is set or it can't be used: NXPass, without its name and footer,
+    /// so the deployment's own name (App:Name) stays.
+    /// </summary>
+    public static readonly ThemeDefinition Fallback = new()
+    {
+        Base = NxPass.Base,
+        Colors = NxPass.Colors,
+        Gradients = NxPass.Gradients,
+        Fonts = NxPass.Fonts,
+        Layout = NxPass.Layout,
+        Logos = NxPass.Logos,
+        Login = NxPass.Login,
+    };
+
     /// <summary>The built-in theme with this name (ignoring case), or null.</summary>
     public static ThemeDefinition? Find(string? name) =>
         string.Equals(name, PalGolfName, StringComparison.OrdinalIgnoreCase) ? PalGolf

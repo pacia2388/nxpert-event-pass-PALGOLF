@@ -22,6 +22,116 @@ namespace EventRegistration.Api.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("EventRegistration.Api.Models.Activity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("GETUTCDATE()");
+
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("MaxPicks")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Places")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int>("WheelCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Activities");
+                });
+
+            modelBuilder.Entity("EventRegistration.Api.Models.ActivityParticipant", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ActivityId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<int>("Entries")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Gender")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("InviteStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("PhotoUrl")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("SentAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("Token")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Token")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("ActivityId", "Email")
+                        .IsUnique();
+
+                    b.ToTable("ActivityParticipants");
+                });
+
             modelBuilder.Entity("EventRegistration.Api.Models.AppSetting", b =>
                 {
                     b.Property<string>("Key")
@@ -866,6 +976,40 @@ namespace EventRegistration.Api.Migrations
                     b.ToTable("MealStubs");
                 });
 
+            modelBuilder.Entity("EventRegistration.Api.Models.NominationVote", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ActivityId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("GETUTCDATE()");
+
+                    b.Property<int>("NomineeParticipantId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("VoterParticipantId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NomineeParticipantId");
+
+                    b.HasIndex("ActivityId", "NomineeParticipantId");
+
+                    b.HasIndex("VoterParticipantId", "NomineeParticipantId")
+                        .IsUnique();
+
+                    b.ToTable("NominationVotes");
+                });
+
             modelBuilder.Entity("EventRegistration.Api.Models.PhoneCountry", b =>
                 {
                     b.Property<int>("Id")
@@ -900,6 +1044,90 @@ namespace EventRegistration.Api.Migrations
                             Sms = true,
                             Viber = true
                         });
+                });
+
+            modelBuilder.Entity("EventRegistration.Api.Models.RaffleDraw", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ActivityId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("DrawnAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("GETUTCDATE()");
+
+                    b.Property<int?>("DrawnByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ParticipantId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PrizeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PrizeName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("SpinId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("WheelIndex")
+                        .HasColumnType("int");
+
+                    b.Property<string>("WinnerEmail")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("WinnerName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActivityId", "DrawnAt");
+
+                    b.ToTable("RaffleDraws");
+                });
+
+            modelBuilder.Entity("EventRegistration.Api.Models.RafflePrize", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ActivityId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Awarded")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActivityId");
+
+                    b.ToTable("RafflePrizes");
                 });
 
             modelBuilder.Entity("EventRegistration.Api.Models.Registration", b =>
@@ -1200,6 +1428,10 @@ namespace EventRegistration.Api.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("Gender")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
                     b.Property<string>("JobRole")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
@@ -1359,6 +1591,24 @@ namespace EventRegistration.Api.Migrations
                     b.ToTable("Vouchers");
                 });
 
+            modelBuilder.Entity("EventRegistration.Api.Models.ActivityParticipant", b =>
+                {
+                    b.HasOne("EventRegistration.Api.Models.Activity", "Activity")
+                        .WithMany("Participants")
+                        .HasForeignKey("ActivityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EventRegistration.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Activity");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("EventRegistration.Api.Models.EventFeedbackCampaign", b =>
                 {
                     b.HasOne("EventRegistration.Api.Models.Event", "Event")
@@ -1500,6 +1750,51 @@ namespace EventRegistration.Api.Migrations
                     b.Navigation("Registration");
                 });
 
+            modelBuilder.Entity("EventRegistration.Api.Models.NominationVote", b =>
+                {
+                    b.HasOne("EventRegistration.Api.Models.Activity", "Activity")
+                        .WithMany()
+                        .HasForeignKey("ActivityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EventRegistration.Api.Models.ActivityParticipant", null)
+                        .WithMany()
+                        .HasForeignKey("NomineeParticipantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("EventRegistration.Api.Models.ActivityParticipant", null)
+                        .WithMany()
+                        .HasForeignKey("VoterParticipantId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Activity");
+                });
+
+            modelBuilder.Entity("EventRegistration.Api.Models.RaffleDraw", b =>
+                {
+                    b.HasOne("EventRegistration.Api.Models.Activity", "Activity")
+                        .WithMany()
+                        .HasForeignKey("ActivityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Activity");
+                });
+
+            modelBuilder.Entity("EventRegistration.Api.Models.RafflePrize", b =>
+                {
+                    b.HasOne("EventRegistration.Api.Models.Activity", "Activity")
+                        .WithMany("Prizes")
+                        .HasForeignKey("ActivityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Activity");
+                });
+
             modelBuilder.Entity("EventRegistration.Api.Models.Registration", b =>
                 {
                     b.HasOne("EventRegistration.Api.Models.Event", "Event")
@@ -1575,6 +1870,13 @@ namespace EventRegistration.Api.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("EventRegistration.Api.Models.Activity", b =>
+                {
+                    b.Navigation("Participants");
+
+                    b.Navigation("Prizes");
                 });
 
             modelBuilder.Entity("EventRegistration.Api.Models.Event", b =>

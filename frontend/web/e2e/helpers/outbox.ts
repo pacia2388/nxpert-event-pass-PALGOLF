@@ -29,3 +29,21 @@ export function outboxFor(email: string): OutboxMail[] {
       };
     });
 }
+
+/**
+ * The personal nomination link token in the newest email to this address, or null. Bodies may be
+ * quoted-printable (soft line breaks, `=3D`) or base64, so both are undone before searching.
+ */
+export function nominationTokenFor(email: string): string | null {
+  const needle = /nomination\/([0-9a-f-]{36})/i;
+  for (const m of outboxFor(email).reverse()) {
+    const raw = fs.readFileSync(path.join(SENT_DIR, m.file), 'utf8');
+    const qp = raw.replace(/=\r?\n/g, '').replace(/=3D/gi, '=');
+    const b64 = (raw.match(/^[A-Za-z0-9+/=]{40,}$/gm) ?? [])
+      .map((line) => Buffer.from(line, 'base64').toString('utf8'))
+      .join('');
+    const hit = needle.exec(qp) ?? needle.exec(b64);
+    if (hit) return hit[1];
+  }
+  return null;
+}
