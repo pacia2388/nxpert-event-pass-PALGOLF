@@ -133,17 +133,25 @@ public class RaffleTests(ApiFixture api)
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var ev = new Event
             {
-                Title = "Raffle event", Venue = "Course", StartsAt = DateTime.Now.AddDays(1),
-                EndsAt = DateTime.Now.AddDays(1).AddHours(4), Status = EventStatus.Published,
-                PublicSlug = $"raffle-{Guid.NewGuid():N}"[..20], CreatedByUserId = user.Id,
+                Title = "Raffle event",
+                Venue = "Course",
+                StartsAt = DateTime.Now.AddDays(1),
+                EndsAt = DateTime.Now.AddDays(1).AddHours(4),
+                Status = EventStatus.Published,
+                PublicSlug = $"raffle-{Guid.NewGuid():N}"[..20],
+                CreatedByUserId = user.Id,
             };
             db.Events.Add(ev);
             await db.SaveChangesAsync();
             eventId = ev.Id;
             Registration Reg(int? userId, string? email, bool confirmed) => new()
             {
-                EventId = eventId, UserId = userId, GuestFullName = userId is null ? "Guest Golfer" : null,
-                GuestEmail = email, RegisteredAt = DateTime.Now, Token = Guid.NewGuid(),
+                EventId = eventId,
+                UserId = userId,
+                GuestFullName = userId is null ? "Guest Golfer" : null,
+                GuestEmail = email,
+                RegisteredAt = DateTime.Now,
+                Token = Guid.NewGuid(),
                 ConfirmedAt = confirmed ? DateTime.Now : null,
             };
             db.Registrations.AddRange(

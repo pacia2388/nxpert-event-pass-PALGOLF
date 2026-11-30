@@ -80,7 +80,9 @@ public class PublicNominationController(AppDbContext db, NominationService nomin
             await db.NominationVotes.Where(v => v.VoterParticipantId == voter.Id).ExecuteDeleteAsync();
             db.NominationVotes.AddRange(picks.Select(n => new NominationVote
             {
-                ActivityId = a.Id, VoterParticipantId = voter.Id, NomineeParticipantId = n,
+                ActivityId = a.Id,
+                VoterParticipantId = voter.Id,
+                NomineeParticipantId = n,
             }));
             voter.SubmittedAt = DateTime.UtcNow;
             try

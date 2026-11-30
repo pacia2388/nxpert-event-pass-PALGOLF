@@ -191,7 +191,10 @@ public class ActivitiesController(AppDbContext db, UserFieldCatalog userFields, 
             if (!existing.Add(guest.Email)) { skipped++; continue; }
             db.ActivityParticipants.Add(new ActivityParticipant
             {
-                ActivityId = id, Email = guest.Email, Name = guest.Name, Phone = guest.Phone,
+                ActivityId = id,
+                Email = guest.Email,
+                Name = guest.Name,
+                Phone = guest.Phone,
             });
             added++;
         }
@@ -225,7 +228,10 @@ public class ActivitiesController(AppDbContext db, UserFieldCatalog userFields, 
             return Conflict(new { message = "This email is already in the list." });
         var p = new ActivityParticipant
         {
-            ActivityId = id, Email = email, Name = name, Gender = gender,
+            ActivityId = id,
+            Email = email,
+            Name = name,
+            Gender = gender,
             PhotoUrl = string.IsNullOrEmpty(req.Photo) ? null : req.Photo,
         };
         db.ActivityParticipants.Add(p);
@@ -251,8 +257,14 @@ public class ActivitiesController(AppDbContext db, UserFieldCatalog userFields, 
             if (s.User?.DeactivatedAt is not null || !existing.Add(s.Email)) { skipped++; continue; }
             db.ActivityParticipants.Add(new ActivityParticipant
             {
-                ActivityId = id, UserId = s.UserId, Email = s.Email, Name = s.Name, Phone = s.Phone,
-                Gender = s.Gender, PhotoUrl = s.PhotoUrl, Entries = s.Entries,
+                ActivityId = id,
+                UserId = s.UserId,
+                Email = s.Email,
+                Name = s.Name,
+                Phone = s.Phone,
+                Gender = s.Gender,
+                PhotoUrl = s.PhotoUrl,
+                Entries = s.Entries,
             });
             added++;
         }
@@ -357,8 +369,15 @@ public class ActivitiesController(AppDbContext db, UserFieldCatalog userFields, 
         var spinId = Guid.NewGuid();
         var draws = winners.Select((p, i) => new RaffleDraw
         {
-            ActivityId = id, ParticipantId = p.Id, WinnerName = p.User?.FullName ?? p.Name, WinnerEmail = p.Email,
-            PrizeId = prize?.Id, PrizeName = prize?.Name, SpinId = spinId, WheelIndex = i, DrawnByUserId = this.UserId(),
+            ActivityId = id,
+            ParticipantId = p.Id,
+            WinnerName = p.User?.FullName ?? p.Name,
+            WinnerEmail = p.Email,
+            PrizeId = prize?.Id,
+            PrizeName = prize?.Name,
+            SpinId = spinId,
+            WheelIndex = i,
+            DrawnByUserId = this.UserId(),
         }).ToList();
         db.RaffleDraws.AddRange(draws);
         await db.SaveChangesAsync();
@@ -503,7 +522,12 @@ public class ActivitiesController(AppDbContext db, UserFieldCatalog userFields, 
             if (!existing.Add(u.Email)) { skipped++; continue; }
             db.ActivityParticipants.Add(new ActivityParticipant
             {
-                ActivityId = id, UserId = u.Id, Email = u.Email, Name = u.FullName, Phone = u.Phone, Gender = u.Gender,
+                ActivityId = id,
+                UserId = u.Id,
+                Email = u.Email,
+                Name = u.FullName,
+                Phone = u.Phone,
+                Gender = u.Gender,
             });
             added++;
         }
