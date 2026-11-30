@@ -1,4 +1,13 @@
-import { Component, computed, effect, inject, input, model, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  linkedSignal,
+  model,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
@@ -7,8 +16,9 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { firstValueFrom } from 'rxjs';
+import { forkJoin } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { ConfirmService } from '../../core/confirm.service';
 import {
@@ -23,6 +33,8 @@ import {
 import { ToastService } from '../../core/toast.service';
 import { AvatarComponent } from '../avatar/avatar';
 import { ExternalParticipantDialogComponent } from './external-participant-dialog';
+
+type AddMethod = 'email' | 'event' | 'activity';
 
 /**
  * The people in one raffle or nomination, and the ways to add them: users by email, an event's
@@ -39,6 +51,7 @@ import { ExternalParticipantDialogComponent } from './external-participant-dialo
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    MatTabsModule,
     MatTooltipModule,
     AvatarComponent,
   ],
@@ -65,6 +78,34 @@ export class ActivityParticipantsComponent {
   readonly events = signal<EventDto[]>([]);
   readonly otherActivities = signal<ActivityListItem[]>([]);
   readonly totalEntries = computed(() => this.participants().reduce((n, p) => n + p.entries, 0));
+  protected readonly addMethods = computed(() => {
+    const raffle = this.kind() === 'Raffle';
+    return [
+      { id: 'email', label: 'Email', text: 'Email', icon: 'mail_outline' },
+      { id: 'event', label: 'Event attendees', text: 'Attendees', icon: 'event' },
+      {
+        id: 'activity',
+        label: raffle ? 'From nomination' : 'From activity',
+        text: raffle ? 'Nomination' : 'Activity',
+        icon: raffle ? 'how_to_vote' : 'content_copy',
+      },
+    ] as const;
+  });
+  protected readonly addMethod = linkedSignal<number, AddMethod>({
+    source: this.activityId,
+    computation: () => 'email',
+  });
+  readonly search = linkedSignal({ source: this.activityId, computation: () => '' });
+  readonly searchQuery = computed(() => this.search().trim().toLowerCase());
+  readonly visibleParticipants = computed(() => {
+    const query = this.searchQuery();
+    const participants = this.participants();
+    return query
+      ? participants.filter(
+          (p) => p.name.toLowerCase().includes(query) || p.email.toLowerCase().includes(query),
+        )
+      : participants;
+  });
 
   // Contacts matching the last word typed, not already in the list.
   readonly suggestions = computed(() => {
@@ -95,12 +136,18 @@ export class ActivityParticipantsComponent {
 
   loadOtherActivities(): void {
     const id = this.activityId();
-    Promise.all([
-      firstValueFrom(this.api.activities('Raffle')),
-      firstValueFrom(this.api.activities('Nomination')),
-    ]).then(([r, n]) =>
-      this.otherActivities.set([...r, ...n].filter((a) => a.id !== id && a.participantCount > 0)),
-    );
+    const kinds: ActivityKind[] =
+      this.kind() === 'Raffle' ? ['Nomination'] : ['Raffle', 'Nomination'];
+    forkJoin(kinds.map((kind) => this.api.activities(kind))).subscribe({
+      next: (lists) => {
+        if (this.activityId() === id) {
+          this.otherActivities.set(
+            lists.flat().filter((a) => a.id !== id && a.participantCount > 0),
+          );
+        }
+      },
+      error: () => {},
+    });
   }
 
   /** The box text with the word being typed replaced by this contact's email. */

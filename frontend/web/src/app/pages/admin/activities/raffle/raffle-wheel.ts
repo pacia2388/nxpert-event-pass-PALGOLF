@@ -15,8 +15,10 @@ const COLORS = [
 interface SlicePath {
   d: string;
   color: string;
+  name: string;
   label: string;
   labelTransform: string;
+  labelAnchor: 'start' | 'middle' | 'end';
 }
 
 /** One SVG raffle wheel. The draw happens on the server; spinTo() only animates to the result. */
@@ -32,24 +34,30 @@ export class RaffleWheelComponent {
   readonly duration = signal(5000);
   private finish: (() => void) | null = null;
 
-  // Names are drawn only while they can still be read.
+  protected readonly dense = computed(() => this.slices().length > 60);
+
   protected readonly paths = computed<SlicePath[]>(() => {
     const slices = this.slices();
     const n = slices.length;
     if (n === 0) return [];
     const size = 360 / n;
-    const showLabels = n <= 60;
+    const showLabels = n <= 100;
     return slices.map((s, i) => {
       const a0 = i * size;
       const a1 = (i + 1) * size;
       const mid = a0 + size / 2;
+      const flipLabel = mid > 180;
       return {
         d: n === 1 ? 'M100 2 A98 98 0 1 1 99.99 2 Z' : sector(a0, a1),
         // Neighbours never share a colour (an odd count would put two equal ones at the seam).
         color: COLORS[(i === n - 1 && n % COLORS.length === 1 ? 1 : i) % COLORS.length],
+        name: s.name,
         label: showLabels ? shorten(s.name, n) : '',
         labelTransform:
-          n === 1 ? 'translate(100 60)' : `rotate(${mid - 90} 100 100) translate(190 100)`,
+          n === 1
+            ? 'translate(100 60)'
+            : `rotate(${mid - 90} 100 100) translate(190 100)${flipLabel ? ' rotate(180)' : ''}`,
+        labelAnchor: n === 1 ? 'middle' : flipLabel ? 'start' : 'end',
       };
     });
   });
@@ -98,6 +106,7 @@ function sector(a0: number, a1: number): string {
 }
 
 function shorten(name: string, count: number): string {
-  const max = count > 30 ? 10 : count > 12 ? 14 : 20;
-  return name.length > max ? name.slice(0, max - 1) + '…' : name;
+  const max = count > 60 ? 8 : count > 30 ? 10 : count > 12 ? 14 : 20;
+  const characters = Array.from(name);
+  return characters.length > max ? characters.slice(0, max - 1).join('') + '…' : name;
 }

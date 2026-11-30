@@ -13,10 +13,10 @@ public class PublicNominationTests(ApiFixture api)
 {
     private sealed record NomineeBody(int Id, string Name, bool HasPhoto);
     private sealed record BallotBody(string Title, string Status, int MaxPicks, List<NomineeBody> Nominees,
-        List<int> MyPicks, bool Submitted);
+        List<int> MyPicks, bool Submitted, string? VoterEmail);
     private sealed record PlaceBody(int Place, string Alias, int Votes);
     private sealed record LiveBody(int Submitted, int Total, List<PlaceBody> Places);
-    private sealed record Person(int Id, string Name, Guid Token);
+    private sealed record Person(int Id, string Name, Guid Token, string Email);
 
     private const string Photo = "data:image/png;base64,AA==";
 
@@ -36,7 +36,7 @@ public class PublicNominationTests(ApiFixture api)
         using var scope = api.Services.CreateScope();
         var people = await scope.ServiceProvider.GetRequiredService<AppDbContext>().ActivityParticipants
             .Where(p => p.ActivityId == id).OrderBy(p => p.Name)
-            .Select(p => new Person(p.Id, p.Name, p.Token)).ToListAsync();
+            .Select(p => new Person(p.Id, p.Name, p.Token, p.Email)).ToListAsync();
         return (id, people, admin);
     }
 
@@ -51,23 +51,25 @@ public class PublicNominationTests(ApiFixture api)
         var (_, people, _) = await SetUpAsync(open: false);
         var ballot = (await anon.GetFromJsonAsync<BallotBody>($"/api/nominations/{people[0].Token}"))!;
         Assert.Equal("Draft", ballot.Status);
+        Assert.Null(ballot.VoterEmail);
         Assert.Empty(ballot.Nominees);
         var vote = await anon.PostAsJsonAsync($"/api/nominations/{people[0].Token}", new { nomineeIds = new[] { people[1].Id } });
         Assert.Equal(HttpStatusCode.Conflict, vote.StatusCode);
     }
 
     [Fact]
-    public async Task The_ballot_lists_everyone_else_without_contact_details_and_photos_load_on_request()
+    public async Task The_ballot_shows_only_the_voters_email_and_photos_load_on_request()
     {
         var (_, people, _) = await SetUpAsync();
         var anon = api.Anonymous();
         var me = people.Single(p => p.Name == "Ben Cruz");
 
         var raw = await anon.GetStringAsync($"/api/nominations/{me.Token}");
-        Assert.DoesNotContain("@example.com", raw);
+        Assert.All(people.Where(p => p.Id != me.Id), p => Assert.DoesNotContain(p.Email, raw));
         Assert.DoesNotContain("data:image", raw);
         var ballot = (await anon.GetFromJsonAsync<BallotBody>($"/api/nominations/{me.Token}"))!;
         Assert.Equal("Open", ballot.Status);
+        Assert.Equal(me.Email, ballot.VoterEmail);
         Assert.Equal(["Ana Reyes", "Cara Lim", "Dino Tan"], ballot.Nominees.Select(n => n.Name));
         Assert.True(ballot.Nominees.Single(n => n.Name == "Ana Reyes").HasPhoto);
 
@@ -78,6 +80,48 @@ public class PublicNominationTests(ApiFixture api)
         var all = (await anon.GetFromJsonAsync<Dictionary<int, string>>($"/api/nominations/{me.Token}/photos"))!;
         Assert.Equal([ana.Id], all.Keys);
         Assert.Empty((await anon.GetFromJsonAsync<Dictionary<int, string>>($"/api/nominations/{ana.Token}/photos"))!);
+    }
+
+    [Fact]
+    public async Task A_guest_and_account_using_the_same_email_cannot_nominate_each_other()
+    {
+        var (id, people, admin) = await SetUpAsync();
+        var guest = people[0];
+        var user = await api.CreateUserAsync(admin, "Participant", "Registered");
+        (await admin.PostAsJsonAsync($"/api/activities/{id}/participants", new { emails = new[] { user.Email } }))
+            .EnsureSuccessStatusCode();
+
+        Person account;
+        using (var scope = api.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var guestEmail = await db.ActivityParticipants.Where(p => p.Id == guest.Id)
+                .Select(p => p.Email).SingleAsync();
+            account = await db.ActivityParticipants.Where(p => p.ActivityId == id && p.UserId == user.Id)
+                .Select(p => new Person(p.Id, p.Name, p.Token, p.Email)).SingleAsync();
+            // The activity keeps the account's original snapshot, but the link now goes to the guest email.
+            await db.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.Email, guestEmail)
+                .SetProperty(u => u.PhotoUrl, Photo));
+        }
+
+        var anon = api.Anonymous();
+        foreach (var (voter, ownEntry) in new[] { (guest, account), (account, guest) })
+        {
+            var url = $"/api/nominations/{voter.Token}";
+            var ballot = (await anon.GetFromJsonAsync<BallotBody>(url))!;
+            Assert.Equal(guest.Email, ballot.VoterEmail);
+            Assert.DoesNotContain(ballot.Nominees, n => n.Id == ownEntry.Id);
+            Assert.Contains(ballot.Nominees, n => n.Id == people[1].Id);
+            var photos = (await anon.GetFromJsonAsync<Dictionary<int, string>>($"{url}/photos?ids={ownEntry.Id}"))!;
+            Assert.Empty(photos);
+
+            var rejected = await anon.PostAsJsonAsync(url, new { nomineeIds = new[] { ownEntry.Id } });
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            Assert.Contains("can't nominate yourself", await rejected.Content.ReadAsStringAsync());
+            (await anon.PostAsJsonAsync(url, new { nomineeIds = new[] { people[1].Id } }))
+                .EnsureSuccessStatusCode();
+        }
     }
 
     [Fact]
@@ -122,6 +166,7 @@ public class PublicNominationTests(ApiFixture api)
 
         var ballot = (await anon.GetFromJsonAsync<BallotBody>($"/api/nominations/{people[0].Token}"))!;
         Assert.Equal("Closed", ballot.Status);
+        Assert.Null(ballot.VoterEmail);
         Assert.Empty(ballot.Nominees);
         var vote = await anon.PostAsJsonAsync($"/api/nominations/{people[0].Token}", new { nomineeIds = new[] { people[1].Id } });
         Assert.Equal(HttpStatusCode.Conflict, vote.StatusCode);

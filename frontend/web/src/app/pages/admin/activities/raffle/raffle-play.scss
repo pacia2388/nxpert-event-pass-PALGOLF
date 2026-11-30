@@ -83,6 +83,7 @@
   min-height: 0;
   display: grid;
   place-items: center;
+  container-type: size;
 }
 
 .rp-wheels {
@@ -93,9 +94,9 @@
   gap: 24px;
   width: 100%;
 
-  // One wheel fills the height; several share the width.
-  app-raffle-wheel {
-    max-width: min(78vh, 100%);
+  &[data-count='1'] app-raffle-wheel {
+    // Fit the stage, including the 14px above the disc for the pointer.
+    max-width: min(100%, calc(100cqh - 14px));
   }
   &:not([data-count='1']) app-raffle-wheel {
     flex: 0 1 min(46vh, 420px);
@@ -307,11 +308,18 @@
     overflow-y: auto;
   }
   .rp-body {
+    flex: 1 0 auto;
     grid-template-columns: 1fr;
     padding: 12px 16px 16px;
   }
-  .rp-wheels app-raffle-wheel {
-    max-width: min(90vw, 60vh);
+  .rp-stage {
+    container-type: normal;
+  }
+  .rp-wheels:not([data-count='1']) app-raffle-wheel {
+    max-width: min(100%, 60vh);
+  }
+  .rp-wheels[data-count='1'] app-raffle-wheel {
+    max-width: min(100%, 78vh);
   }
   .rp-wheels-count {
     margin-top: 4px;

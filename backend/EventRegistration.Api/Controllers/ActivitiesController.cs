@@ -33,6 +33,7 @@ public record ExternalParticipantRequest([StringLength(200)] string Name, [Strin
     string? Gender, [StringLength(2_000_000)] string? Photo);
 public record ParticipantEntriesRequest([Range(0, 1000)] int Entries);
 public record RafflePrizeRequest([StringLength(200)] string Name, [Range(1, 10_000)] int Quantity);
+public record RafflePrizeOrderRequest([Required] int[] PrizeIds);
 public record RaffleSpinRequest(int? PrizeId);
 
 // Activities menu (admin): saved raffle wheels and nominations sharing one participant pool shape.
@@ -311,6 +312,35 @@ public class ActivitiesController(AppDbContext db, UserFieldCatalog userFields, 
         return new RafflePrizeDto(prize.Id, prize.Name, prize.Quantity, prize.Awarded);
     }
 
+    [HttpPut("{id:int}/prizes/order")]
+    public async Task<ActionResult<ActivityDto>> ReorderPrizes(int id, RafflePrizeOrderRequest req)
+    {
+        var raffle = await db.Activities.Include(a => a.Prizes)
+            .FirstOrDefaultAsync(a => a.Id == id && a.Kind == ActivityKinds.Raffle);
+        if (raffle is null) return NotFound();
+
+        var prizes = raffle.Prizes.ToDictionary(p => p.Id);
+        if (req.PrizeIds.Length != prizes.Count || !prizes.Keys.ToHashSet().SetEquals(req.PrizeIds))
+            return Conflict(new { message = "The prize list has changed. Reload the raffle and try again." });
+
+        for (var i = 0; i < req.PrizeIds.Length; i++)
+        {
+            var prize = prizes[req.PrizeIds[i]];
+            prize.SortOrder = i + 1;
+            // Write the complete order atomically even if concurrent requests move different prizes.
+            db.Entry(prize).Property(p => p.SortOrder).IsModified = true;
+        }
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict(new { message = "The prize list has changed. Reload the raffle and try again." });
+        }
+        return ToDto(raffle);
+    }
+
     [HttpPut("{id:int}/prizes/{prizeId:int}")]
     public async Task<ActionResult<RafflePrizeDto>> UpdatePrize(int id, int prizeId, RafflePrizeRequest req)
     {
@@ -499,7 +529,7 @@ public class ActivitiesController(AppDbContext db, UserFieldCatalog userFields, 
 
     private static ActivityDto ToDto(Activity a) => new(a.Id, a.Kind, a.Title, a.Status, a.WheelCount, a.MaxPicks,
         a.Places, a.CreatedAt,
-        a.Prizes.OrderBy(p => p.SortOrder).Select(p => new RafflePrizeDto(p.Id, p.Name, p.Quantity, p.Awarded)).ToList());
+        a.Prizes.OrderBy(p => p.SortOrder).ThenBy(p => p.Id).Select(p => new RafflePrizeDto(p.Id, p.Name, p.Quantity, p.Awarded)).ToList());
 
     private Task<Activity?> LoadNominationAsync(int id) =>
         db.Activities.Include(a => a.Prizes).FirstOrDefaultAsync(a => a.Id == id && a.Kind == ActivityKinds.Nomination);

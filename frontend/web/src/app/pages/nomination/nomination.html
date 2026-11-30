@@ -19,6 +19,11 @@
       <div class="nm-center">
         <mat-icon class="nm-icon">check_circle</mat-icon>
         <h1>Thank you!</h1>
+        @if (info()?.voterEmail; as email) {
+          <p class="nm-voter muted">
+            Voting as <strong>{{ email }}</strong>
+          </p>
+        }
         <p class="muted">Your vote is saved. You can change it while voting is open.</p>
         <button mat-stroked-button type="button" (click)="edit()">Change my vote</button>
       </div>
@@ -28,6 +33,11 @@
         <mat-icon class="nm-icon">how_to_vote</mat-icon>
         <div>
           <h1>{{ i.title }}</h1>
+          @if (i.voterEmail; as email) {
+            <p class="nm-voter muted">
+              Voting as <strong>{{ email }}</strong>
+            </p>
+          }
           <p class="muted">
             {{
               i.maxPicks === 1 ? 'Choose one person.' : 'Choose up to ' + i.maxPicks + ' people.'

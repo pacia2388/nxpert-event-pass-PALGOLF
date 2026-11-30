@@ -7,16 +7,19 @@
   >
     <g
       class="rw-disc"
+      [class.rw-dense]="dense()"
       [style.transform]="'rotate(' + rotation() + 'deg)'"
       [style.transition-duration.ms]="spinning() ? duration() : 0"
       (transitionend)="stopped()"
     >
       @for (p of paths(); track $index) {
-        <path [attr.d]="p.d" [attr.fill]="p.color" stroke="#fff" stroke-width="0.6" />
+        <path [attr.d]="p.d" [attr.fill]="p.color" class="rw-slice">
+          <title>{{ p.name }}</title>
+        </path>
         @if (p.label) {
           <text
             [attr.transform]="p.labelTransform"
-            [attr.text-anchor]="paths().length === 1 ? 'middle' : 'end'"
+            [attr.text-anchor]="p.labelAnchor"
             dominant-baseline="middle"
             class="rw-label"
             [class.rw-small]="paths().length > 20"

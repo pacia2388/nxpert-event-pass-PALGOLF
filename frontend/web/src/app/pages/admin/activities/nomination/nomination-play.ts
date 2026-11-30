@@ -1,4 +1,4 @@
-import { Component, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnDestroy, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
@@ -29,13 +29,11 @@ interface TrophyCard {
 
 /** How long one card spins (matches np-spin in the stylesheet). */
 const SPIN_MS = 2400;
-/** Time between two cards starting to spin. */
-const STAGGER_MS = 1400;
 
 /**
  * Full-screen live board for one nomination, for a big screen. Opening it opens a draft nomination;
  * a closed one stays closed. Each place is a trophy with a face-down card; nominees stay hidden
- * behind aliases until voting is closed and Show winners spins the cards round, last place first.
+ * behind aliases until voting is closed. The host can reveal one place at a time.
  */
 @Component({
   selector: 'app-nomination-play',
@@ -55,15 +53,14 @@ export class NominationPlayComponent implements OnDestroy {
   private api = inject(ApiService);
   private confirm = inject(ConfirmService);
   private data = inject<NominationPlayData>(MAT_DIALOG_DATA);
-  private timers: ReturnType<typeof setTimeout>[] = [];
+  private destroyRef = inject(DestroyRef);
+  private revealTimer: ReturnType<typeof setTimeout> | undefined;
 
   readonly activity = signal<Activity | null>(null);
   readonly live = signal<NominationLive | null>(null);
-  readonly results = signal<NominationResultPlace[] | null>(null);
-  /** Indexes of the cards that have spun round to the winner. */
-  readonly spun = signal<ReadonlySet<number>>(new Set());
+  private readonly results = signal<NominationResultPlace[] | null>(null);
+  readonly revealedCards = signal<ReadonlySet<number>>(new Set());
   readonly revealing = signal(false);
-  readonly celebrate = signal(false);
   readonly busy = signal(false);
   /** Why voting could not be opened (e.g. too few people). */
   readonly error = signal<string | null>(null);
@@ -73,6 +70,18 @@ export class NominationPlayComponent implements OnDestroy {
     const l = this.live();
     return l && l.total ? (l.submitted / l.total) * 100 : 0;
   });
+
+  readonly nextPlace = computed(() => {
+    const cards = this.results() ?? this.live()?.places ?? [];
+    const shown = this.revealedCards();
+    return cards.reduce(
+      (last, card, index) => (shown.has(index) ? last : Math.max(last, card.place)),
+      0,
+    );
+  });
+  readonly allRevealed = computed(
+    () => !!this.results()?.length && !this.nextPlace() && !this.revealing(),
+  );
 
   /** Face-down cards from the live board; once the results are in, each also carries the winner. */
   readonly cards = computed<TrophyCard[]>(() => {
@@ -119,7 +128,7 @@ export class NominationPlayComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.timers.forEach(clearTimeout);
+    clearTimeout(this.revealTimer);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
   }
 
@@ -127,11 +136,6 @@ export class NominationPlayComponent implements OnDestroy {
     const s = ['th', 'st', 'nd', 'rd'];
     const v = n % 100;
     return n + (s[(v - 20) % 10] || s[v] || s[0]);
-  }
-
-  /** Podium order on the stage: 2nd, 1st, 3rd, then the rest. */
-  podiumOrder(place: number): number {
-    return place === 1 ? 2 : place === 2 ? 1 : place;
   }
 
   async closeVoting(): Promise<void> {
@@ -156,31 +160,49 @@ export class NominationPlayComponent implements OnDestroy {
     });
   }
 
-  /** Loads the winners, then spins the cards round one by one, last place first. */
-  showWinners(): void {
+  /** Reveals a clicked card, or the remaining cards at the lowest hidden place. */
+  showWinners(cardIndex?: number): void {
     const a = this.activity();
-    if (!a || this.busy() || this.revealing() || this.results()) return;
+    if (a?.status !== 'Closed' || this.busy() || this.revealing() || !this.nextPlace()) return;
+    if (cardIndex !== undefined && this.revealedCards().has(cardIndex)) return;
+
+    if (this.results()) {
+      this.revealCards(cardIndex);
+      return;
+    }
+
     this.busy.set(true);
-    this.api.nominationResults(a.id).subscribe({
-      next: (results) => {
-        this.busy.set(false);
-        this.results.set(results);
-        this.revealing.set(true);
-        const order = results.map((_, i) => i).sort((x, y) => results[y].place - results[x].place);
-        order.forEach((i, step) =>
-          this.later(step * STAGGER_MS, () => this.spun.update((s) => new Set(s).add(i))),
-        );
-        this.later((order.length - 1) * STAGGER_MS + SPIN_MS, () => {
-          this.revealing.set(false);
-          this.celebrate.set(true);
-        });
-      },
-      error: () => this.busy.set(false),
-    });
+    this.api
+      .nominationResults(a.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (results) => {
+          this.busy.set(false);
+          this.results.set(results);
+          this.revealCards(cardIndex);
+        },
+        error: () => this.busy.set(false),
+      });
   }
 
-  private later(ms: number, run: () => void): void {
-    this.timers.push(setTimeout(run, Math.max(0, ms)));
+  private revealCards(cardIndex?: number): void {
+    const results = this.results();
+    const place = this.nextPlace();
+    if (!results || !place || (cardIndex !== undefined && !results[cardIndex])) return;
+
+    this.revealing.set(true);
+    this.revealedCards.update((shown) => {
+      const updated = new Set(shown);
+      if (cardIndex === undefined) {
+        results.forEach((result, index) => {
+          if (result.place === place) updated.add(index);
+        });
+      } else {
+        updated.add(cardIndex);
+      }
+      return updated;
+    });
+    this.revealTimer = setTimeout(() => this.revealing.set(false), SPIN_MS);
   }
 
   private loadLive(): void {

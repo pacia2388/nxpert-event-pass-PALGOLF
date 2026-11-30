@@ -33,6 +33,7 @@
 }
 
 .np-head {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -62,11 +63,12 @@
 
 .np-body {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 24px;
+  gap: clamp(8px, 2dvh, 20px);
   width: min(1400px, 100%);
   margin: 0 auto;
-  padding: 24px 24px 32px;
+  padding: clamp(8px, 2dvh, 20px) clamp(12px, 2vw, 24px);
 }
 
 .np-status {
@@ -117,30 +119,63 @@
   }
 }
 
-// ---- Trophies: a big face-down card standing on each trophy, podium order 2nd 1st 3rd ----
+// ---- Ranked cards and their trophies ----
 .np-board {
+  --board-gap: clamp(4px, 1.2vw, 20px);
+  --max-columns: 3;
+  --columns: clamp(1, var(--place-count), var(--max-columns));
+  --rows: max(1, round(up, calc(var(--place-count) / var(--columns)), 1));
+  --row-gaps: calc((var(--rows) - 1) * var(--board-gap));
+  --column-gaps: calc((var(--columns) - 1) * var(--board-gap));
+
+  container-type: size;
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
+  align-self: center;
+  width: min(100%, calc(var(--columns) * 290px + var(--column-gaps)));
+  align-content: center;
   justify-content: center;
-  align-items: flex-end;
-  gap: clamp(20px, 3vw, 48px);
+  gap: var(--board-gap);
+  // Keep crowded boards readable even when ties add more slots than the configured places.
+  min-height: calc(var(--rows) * 116px + var(--row-gaps));
+}
+
+@media (min-width: 650px) {
+  .np-board {
+    --max-columns: 4;
+  }
+}
+
+@media (min-width: 850px) {
+  .np-board {
+    --max-columns: 5;
+  }
 }
 
 .np-trophy-slot {
-  --metal: #ffd25e;
-  --card-w: clamp(150px, 14vw, 210px);
+  --metal: #cf785f;
+  --preferred-card-width: clamp(150px, 14vw, 210px);
+  // Reserve room for the rank badge and spacing. Card and trophy take about 1.67× card width.
+  --card-w: min(var(--preferred-card-width), 100cqw, calc((100cqh - 38px) / 1.67));
+  --nominee-avatar-size: clamp(18px, calc(var(--card-w) * 0.42), 112px);
+  container-type: size;
   display: flex;
+  flex: 0 0 calc((100% - var(--column-gaps)) / var(--columns));
   flex-direction: column;
   align-items: center;
+  justify-content: flex-end;
+  height: min(530px, calc((100cqh - var(--row-gaps)) / var(--rows)));
 
   &.first {
-    --card-w: clamp(190px, 19vw, 290px);
+    --metal: #ffd25e;
+    --preferred-card-width: clamp(190px, 19vw, 290px);
   }
   &.second {
     --metal: #dfe7f2;
   }
   &.third {
-    --metal: #e3a46f;
+    --metal: #cd914b;
   }
 }
 
@@ -149,8 +184,29 @@
   aspect-ratio: 3 / 4;
   perspective: 1400px;
   position: relative;
-  z-index: 1; // stands in front of the trophy cup
-  margin-bottom: calc(var(--card-w) * -0.18);
+  z-index: 1;
+  flex: none;
+  margin-bottom: clamp(6px, calc(var(--card-w) * 0.04), 12px);
+}
+
+.np-card-trigger {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  border-radius: clamp(8px, calc(var(--card-w) * 0.09), 18px);
+  background: transparent;
+
+  &:not(:disabled) {
+    cursor: pointer;
+  }
+
+  &:focus-visible,
+  &:hover:not(:disabled) {
+    outline: 2px solid var(--metal);
+    outline-offset: 2px;
+  }
 }
 
 .np-card-inner {
@@ -172,9 +228,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 14px;
-  border-radius: 18px;
+  gap: clamp(2px, calc(var(--card-w) * 0.035), 8px);
+  padding: clamp(4px, calc(var(--card-w) * 0.055), 14px);
+  border-radius: clamp(8px, calc(var(--card-w) * 0.09), 18px);
   backface-visibility: hidden;
   text-align: center;
   border: 2px solid color-mix(in srgb, var(--metal) 70%, transparent);
@@ -200,48 +256,70 @@
   color: var(--metal);
 }
 
+.np-alias,
+.np-name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.15;
+}
+
 .np-alias {
-  font-size: calc(var(--card-w) * 0.1);
+  font-size: max(10px, calc(var(--card-w) * 0.1));
   font-weight: 800;
   overflow-wrap: anywhere;
 }
 
 .np-name {
-  font-size: calc(var(--card-w) * 0.11);
+  font-size: max(10px, calc(var(--card-w) * 0.11));
   font-weight: 900;
-  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
 .np-votes {
-  font-size: 14px;
+  font-size: clamp(10px, calc(var(--card-w) * 0.085), 14px);
+  line-height: 1.15;
   font-weight: 600;
   opacity: 0.8;
 }
 
 .np-glow {
   border-radius: 50%;
-  padding: 4px;
+  padding: clamp(2px, calc(var(--card-w) * 0.02), 4px);
   background: conic-gradient(#ffd25e, #ff6b6b, #4dd4ff, #7cff8a, #ffd25e);
   animation: np-pulse 1.4s ease-in-out infinite;
 }
 
+.np-trophy {
+  display: flex;
+}
+
 .np-trophy mat-icon {
-  width: calc(var(--card-w) * 0.9);
-  height: calc(var(--card-w) * 0.9);
-  font-size: calc(var(--card-w) * 0.9);
+  --trophy-size: min(92px, calc(var(--card-w) * 0.33));
+  width: var(--trophy-size);
+  height: var(--trophy-size);
+  font-size: var(--trophy-size);
   color: var(--metal);
   filter: drop-shadow(0 6px 18px color-mix(in srgb, var(--metal) 45%, transparent));
 }
 
 .np-plaque {
-  margin-top: 4px;
-  padding: 4px 18px;
+  margin-top: 2px;
+  padding: 2px clamp(5px, calc(var(--card-w) * 0.07), 14px);
   border-radius: 10px;
   background: color-mix(in srgb, var(--metal) 85%, #000);
   color: #1a1a1a;
-  font-size: clamp(16px, 1.6vw, 22px);
+  font-size: clamp(11px, calc(var(--card-w) * 0.09), 16px);
   font-weight: 900;
+  line-height: 1.25;
+}
+
+@container (max-height: 155px) or (max-width: 100px) {
+  .np-question {
+    display: none;
+  }
 }
 
 .np-empty,
@@ -301,6 +379,54 @@
   font-size: 18px;
   background: rgb(255 255 255 / 12%) !important;
   color: rgb(255 255 255 / 55%) !important;
+}
+
+.np-status .np-gold.mat-mdc-unelevated-button {
+  flex: none;
+  inline-size: 216px;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .np-head {
+    padding: 6px 12px 0;
+  }
+
+  .np-body {
+    gap: 8px;
+    padding-block: 8px;
+  }
+
+  .np-status {
+    gap: 6px 10px;
+    font-size: 14px;
+    line-height: 1.25;
+  }
+
+  .np-live mat-icon {
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+  }
+
+  .np-progress {
+    flex-basis: 64px;
+  }
+
+  .np-status :is(.np-gold, .np-close).mat-mdc-unelevated-button {
+    min-width: 144px;
+    height: 40px;
+    font-size: 15px;
+  }
+
+  .np-status .np-gold.mat-mdc-unelevated-button {
+    inline-size: 170px;
+  }
+
+  .np-note {
+    font-size: 14px;
+  }
 }
 
 @keyframes np-blink {

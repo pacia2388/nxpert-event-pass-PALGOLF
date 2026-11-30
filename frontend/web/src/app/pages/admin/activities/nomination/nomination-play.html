@@ -34,14 +34,24 @@
           ><span [style.width.%]="progress()"></span
         ></span>
         @if (closed()) {
+          @let next = nextPlace();
           <button
             mat-flat-button
             type="button"
             class="np-gold"
             (click)="showWinners()"
-            [disabled]="busy() || revealing() || !!results() || !cards().length"
+            [disabled]="busy() || revealing() || !next"
           >
-            <mat-icon>emoji_events</mat-icon> Show winners
+            <mat-icon>emoji_events</mat-icon>
+            @if (allRevealed()) {
+              Winners shown
+            } @else if (revealing()) {
+              Revealing…
+            } @else if (revealedCards().size && next) {
+              Show {{ placeLabel(next) }} place
+            } @else {
+              Show winners
+            }
           </button>
         } @else {
           <button
@@ -56,41 +66,50 @@
         }
       </div>
 
-      <div class="np-board" role="list" aria-label="Places">
-        @for (c of cards(); track $index; let i = $index) {
+      <div class="np-board" role="list" aria-label="Places" [style.--place-count]="cards().length">
+        @for (c of cards(); track $index; let index = $index) {
+          @let shown = revealedCards().has(index);
           <div
             class="np-trophy-slot"
             role="listitem"
             [class.first]="c.place === 1"
             [class.second]="c.place === 2"
             [class.third]="c.place === 3"
-            [style.order]="podiumOrder(c.place)"
           >
-            <div class="np-card" [class.spun]="spun().has(i)">
+            <div class="np-card" [class.spun]="shown">
+              @if (closed() && !shown && nextPlace()) {
+                <button
+                  type="button"
+                  class="np-card-trigger"
+                  [attr.aria-label]="'Reveal ' + c.alias + ', ' + placeLabel(c.place) + ' place'"
+                  [disabled]="busy() || revealing()"
+                  (click)="showWinners(index)"
+                ></button>
+              }
               <div class="np-card-inner">
-                <div class="np-face np-front" [attr.aria-hidden]="spun().has(i)">
+                <div class="np-face np-front" [attr.aria-hidden]="shown">
                   <app-avatar
                     [anonymous]="true"
                     [gender]="c.gender"
-                    [size]="c.place === 1 ? 112 : 84"
+                    [style.--av-size]="'var(--nominee-avatar-size)'"
                   />
                   <span class="np-question" aria-hidden="true">?</span>
-                  <span class="np-alias">{{ c.alias }}</span>
+                  <span class="np-alias" [title]="c.alias">{{ c.alias }}</span>
                   <span class="np-votes">{{ c.votes }} vote{{ c.votes === 1 ? '' : 's' }}</span>
                 </div>
-                <div class="np-face np-back" [attr.aria-hidden]="!spun().has(i)">
-                  @if (c.name) {
+                @if (shown && c.name) {
+                  <div class="np-face np-back">
                     <div class="np-glow">
                       <app-avatar
                         [name]="c.name"
                         [photo]="c.photo"
-                        [size]="c.place === 1 ? 128 : 96"
+                        [style.--av-size]="'var(--nominee-avatar-size)'"
                       />
                     </div>
-                    <span class="np-name">{{ c.name }}</span>
+                    <span class="np-name" [title]="c.name">{{ c.name }}</span>
                     <span class="np-votes">{{ c.votes }} vote{{ c.votes === 1 ? '' : 's' }}</span>
-                  }
-                </div>
+                  </div>
+                }
               </div>
             </div>
             <div class="np-trophy" aria-hidden="true">
@@ -104,15 +123,15 @@
       </div>
       <p class="np-note">
         {{
-          results()
+          allRevealed()
             ? 'Congratulations to our winners!'
             : closed()
-              ? 'Press Show winners to reveal who won.'
+              ? 'Use Show winners or click a card to reveal a place.'
               : 'Names stay hidden until voting is closed.'
         }}
       </p>
     </div>
-    @if (celebrate()) {
+    @if (allRevealed()) {
       <app-fireworks />
     }
   } @else {

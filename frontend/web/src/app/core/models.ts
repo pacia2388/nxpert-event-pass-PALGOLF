@@ -1171,7 +1171,7 @@ export interface NominationResultPlace {
   photoUrl: string | null;
   votes: number;
 }
-/** The public ballot (personal link). Nominees are empty unless status is Open. */
+/** The public ballot (personal link). Only open ballots include the voter email and nominees. */
 export interface PublicNomination {
   title: string;
   status: ActivityStatus;
@@ -1179,4 +1179,5 @@ export interface PublicNomination {
   nominees: { id: number; name: string; hasPhoto: boolean }[];
   myPicks: number[];
   submitted: boolean;
+  voterEmail: string | null;
 }

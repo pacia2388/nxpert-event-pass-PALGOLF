@@ -5,6 +5,7 @@
       mat-flat-button
       type="button"
       matTooltip="Play (full screen)"
+      [disabled]="prizesBusy()"
       (click)="playActivity.emit(activity().id)"
     >
       <mat-icon>play_circle</mat-icon> Play
@@ -19,7 +20,7 @@
 
 <section class="re-section">
   <h3>Prizes</h3>
-  @for (p of activity().prizes; track p.id) {
+  @for (p of activity().prizes; track p.id; let i = $index) {
     <div class="re-prize">
       <span class="re-prize-label">
         <mat-icon class="re-prize-icon">emoji_events</mat-icon>
@@ -35,26 +36,44 @@
           [min]="p.awarded || 1"
           max="10000"
           [value]="p.quantity"
-          [disabled]="savingPrizeId() !== null"
+          [disabled]="prizesBusy()"
           (change)="savePrize(p, quantity)"
         />
         <mat-hint aria-live="polite">{{ savingPrizeId() === p.id ? 'Saving…' : '' }}</mat-hint>
       </mat-form-field>
-      <!-- A prize someone won stays on record; the wrapper keeps the tooltip on a disabled button. -->
-      <span
-        class="re-prize-action"
-        [matTooltip]="p.awarded ? 'Already won, so it stays on record' : 'Delete'"
-      >
+      <div class="re-prize-actions">
         <button
           mat-icon-button
           type="button"
-          [attr.aria-label]="'Delete ' + p.name"
-          [disabled]="p.awarded > 0"
-          (click)="deletePrize(p)"
+          matTooltip="Move up"
+          [attr.aria-label]="'Move ' + p.name + ' up'"
+          [disabled]="$first || prizesBusy()"
+          (click)="movePrize(i, -1)"
         >
-          <mat-icon>delete</mat-icon>
+          <mat-icon>arrow_upward</mat-icon>
         </button>
-      </span>
+        <button
+          mat-icon-button
+          type="button"
+          matTooltip="Move down"
+          [attr.aria-label]="'Move ' + p.name + ' down'"
+          [disabled]="$last || prizesBusy()"
+          (click)="movePrize(i, 1)"
+        >
+          <mat-icon>arrow_downward</mat-icon>
+        </button>
+        <span [matTooltip]="p.awarded ? 'Already won, so it stays on record' : 'Delete'">
+          <button
+            mat-icon-button
+            type="button"
+            [attr.aria-label]="'Delete ' + p.name"
+            [disabled]="p.awarded > 0 || prizesBusy()"
+            (click)="deletePrize(p)"
+          >
+            <mat-icon>delete</mat-icon>
+          </button>
+        </span>
+      </div>
     </div>
   } @empty {
     <p class="re-muted">No prizes. A spin without prizes just picks winners.</p>
@@ -79,7 +98,7 @@
       mat-stroked-button
       type="submit"
       class="re-prize-add-btn"
-      [disabled]="!newPrize.trim() || duplicatePrize()"
+      [disabled]="prizesBusy() || !newPrize.trim() || duplicatePrize()"
     >
       <mat-icon>add</mat-icon> Add prize
     </button>

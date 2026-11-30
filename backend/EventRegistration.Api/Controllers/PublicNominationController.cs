@@ -9,15 +9,14 @@ using Microsoft.EntityFrameworkCore;
 namespace EventRegistration.Api.Controllers;
 
 public record PublicNomineeDto(int Id, string Name, bool HasPhoto);
-// Open: the pool (without the voter) and the voter's current picks. Otherwise only the status.
+// Open: the eligible nominees, the voter's picks, and their ballot email.
 public record PublicNominationDto(string Title, string Status, int MaxPicks, List<PublicNomineeDto> Nominees,
-    List<int> MyPicks, bool Submitted);
+    List<int> MyPicks, bool Submitted, string? VoterEmail);
 public record PublicNominationVoteRequest(List<int>? NomineeIds);
 
 /// <summary>
 /// The personal nomination ballot. No sign-in: the token identifies the voter, so opening the link
-/// again edits the same ballot. Works only while the nomination is open; email and phone are never
-/// returned.
+/// again edits the same ballot. Only an open ballot shows the email associated with its token.
 /// </summary>
 [ApiController]
 [Route("api/nominations")]
@@ -29,20 +28,24 @@ public class PublicNominationController(AppDbContext db, NominationService nomin
     private const string NotAvailable = "This nomination is no longer available.";
 
     [HttpGet("{token:guid}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<PublicNominationDto>> Open(Guid token)
     {
         if (await VoterAsync(token) is not { } voter) return NotFound(new { message = Invalid });
         var a = voter.Activity!;
         if (a.Status != ActivityStatus.Open)
-            return new PublicNominationDto(a.Title, a.Status, a.MaxPicks, [], [], voter.SubmittedAt is not null);
+            return new PublicNominationDto(a.Title, a.Status, a.MaxPicks, [], [], voter.SubmittedAt is not null, null);
         var nominees = await Nominees(voter)
             .OrderBy(p => p.User != null ? p.User.FullName : p.Name)
             .Select(p => new PublicNomineeDto(p.Id, p.User != null ? p.User.FullName : p.Name,
                 p.User != null ? p.User.PhotoUrl != null : p.PhotoUrl != null))
             .ToListAsync();
+        var eligibleIds = nominees.Select(n => n.Id).ToHashSet();
         var picks = await db.NominationVotes.Where(v => v.VoterParticipantId == voter.Id)
             .Select(v => v.NomineeParticipantId).ToListAsync();
-        return new PublicNominationDto(a.Title, a.Status, a.MaxPicks, nominees, picks, voter.SubmittedAt is not null);
+        picks.RemoveAll(id => !eligibleIds.Contains(id));
+        var voterEmail = await BallotEmail(voter.Id).SingleOrDefaultAsync();
+        return new PublicNominationDto(a.Title, a.Status, a.MaxPicks, nominees, picks, voter.SubmittedAt is not null, voterEmail);
     }
 
     // Photos load only when asked (Show all, or one row), so the list itself stays light.
@@ -71,9 +74,13 @@ public class PublicNominationController(AppDbContext db, NominationService nomin
         if (picks.Count == 0) return BadRequest(new { message = "Choose at least one person." });
         if (picks.Count > a.MaxPicks)
             return BadRequest(new { message = a.MaxPicks == 1 ? "Choose one person." : $"Choose up to {a.MaxPicks} people." });
-        if (picks.Contains(voter.Id)) return BadRequest(new { message = "You can't nominate yourself." });
         var valid = await Nominees(voter).CountAsync(p => picks.Contains(p.Id));
-        if (valid != picks.Count) return BadRequest(new { message = "Choose people from the list." });
+        if (valid != picks.Count)
+        {
+            if (await OwnEntries(voter).AnyAsync(p => picks.Contains(p.Id)))
+                return BadRequest(new { message = "You can't nominate yourself." });
+            return BadRequest(new { message = "Choose people from the list." });
+        }
 
         await using (var tx = await db.Database.BeginTransactionAsync())
         {
@@ -106,8 +113,25 @@ public class PublicNominationController(AppDbContext db, NominationService nomin
             .FirstOrDefaultAsync(p => p.Token == token && p.Activity!.Kind == ActivityKinds.Nomination &&
                 (p.User == null || p.User.DeactivatedAt == null));
 
-    private IQueryable<ActivityParticipant> Nominees(ActivityParticipant voter) =>
-        db.ActivityParticipants.AsNoTracking()
-            .Where(p => p.ActivityId == voter.ActivityId && p.Id != voter.Id &&
+    private IQueryable<ActivityParticipant> Nominees(ActivityParticipant voter)
+    {
+        var ownIds = OwnEntries(voter).Select(p => p.Id);
+        return db.ActivityParticipants.AsNoTracking()
+            .Where(p => p.ActivityId == voter.ActivityId && !ownIds.Contains(p.Id) &&
                 (p.User == null || p.User.DeactivatedAt == null));
+    }
+
+    private IQueryable<ActivityParticipant> OwnEntries(ActivityParticipant voter)
+    {
+        // Use the ballot delivery address. A linked account may have changed its email since it was added.
+        var voterEmail = BallotEmail(voter.Id).Select(email => email.Trim().ToLower());
+
+        return db.ActivityParticipants.Where(p => p.ActivityId == voter.ActivityId &&
+            (p.Id == voter.Id || (voter.UserId != null && p.UserId == voter.UserId) ||
+                voterEmail.Contains((p.User != null ? p.User.Email : p.Email).Trim().ToLower())));
+    }
+
+    private IQueryable<string> BallotEmail(int voterId) =>
+        db.ActivityParticipants.Where(p => p.Id == voterId)
+            .Select(p => p.User != null ? p.User.Email : p.Email);
 }

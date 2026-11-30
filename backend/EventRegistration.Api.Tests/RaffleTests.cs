@@ -274,6 +274,30 @@ public class RaffleTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task The_prize_order_is_saved_and_a_duplicate_id_is_rejected()
+    {
+        var admin = await api.AdminAsync();
+        var raffle = await CreateAsync(admin, title: "Ordered prizes");
+        var prizesUrl = $"/api/activities/{raffle.Id}/prizes";
+        var mug = await admin.PostAsJsonAsync(prizesUrl, new { name = "Mug", quantity = 1 });
+        var cap = await admin.PostAsJsonAsync(prizesUrl, new { name = "Cap", quantity = 2 });
+        mug.EnsureSuccessStatusCode();
+        cap.EnsureSuccessStatusCode();
+        var first = (await mug.Content.ReadFromJsonAsync<PrizeBody>())!;
+        var second = (await cap.Content.ReadFromJsonAsync<PrizeBody>())!;
+
+        var order = new[] { second.Id, first.Id };
+        var moved = await admin.PutAsJsonAsync(prizesUrl + "/order", new { prizeIds = order });
+        moved.EnsureSuccessStatusCode();
+        Assert.Equal(new[] { second, first }, (await moved.Content.ReadFromJsonAsync<ActivityBody>())!.Prizes);
+
+        var duplicate = await admin.PutAsJsonAsync(prizesUrl + "/order", new { prizeIds = new[] { first.Id, first.Id } });
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        var reloaded = (await admin.GetFromJsonAsync<ActivityBody>($"/api/activities/{raffle.Id}"))!;
+        Assert.Equal(new[] { second, first }, reloaded.Prizes);
+    }
+
+    [Fact]
     public async Task A_won_prize_cannot_be_deleted_and_a_non_winner_can_still_be_removed()
     {
         var admin = await api.AdminAsync();

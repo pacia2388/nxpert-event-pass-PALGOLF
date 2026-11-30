@@ -74,7 +74,7 @@
 .re-prize,
 .re-prize-add {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px 140px;
+  grid-template-columns: minmax(0, 1fr) 110px 144px;
   align-items: center;
   gap: 12px;
 }
@@ -124,8 +124,9 @@
   width: 100%;
 }
 
-.re-prize-action {
-  justify-self: center;
+.re-prize-actions {
+  display: flex;
+  justify-self: end;
 }
 
 // Same height as the outlined fields beside it.
@@ -135,7 +136,14 @@
 }
 
 @media (max-width: 600px) {
-  .re-prize,
+  .re-prize {
+    grid-template-columns: 84px minmax(0, 1fr);
+    gap: 4px 8px;
+
+    .re-prize-label {
+      grid-column: 1 / -1;
+    }
+  }
   .re-prize-add {
     grid-template-columns: minmax(0, 1fr) 84px auto;
     gap: 8px;

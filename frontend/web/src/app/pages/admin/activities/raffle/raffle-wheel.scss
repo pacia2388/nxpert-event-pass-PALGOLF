@@ -23,7 +23,13 @@
   transition-timing-function: cubic-bezier(0.12, 0.6, 0.12, 1);
 }
 
+.rw-slice {
+  stroke: #fff;
+  stroke-width: 0.6px;
+}
+
 .rw-label {
+  pointer-events: none;
   fill: #fff;
   font-size: 7px;
   font-weight: 600;
@@ -33,6 +39,18 @@
 
   &.rw-small {
     font-size: 4.5px;
+  }
+}
+
+.rw-dense {
+  .rw-slice {
+    stroke-width: 0.25px;
+  }
+
+  .rw-label {
+    font-size: 3.6px;
+    stroke: rgb(0 0 0 / 65%);
+    stroke-width: 0.45px;
   }
 }
 

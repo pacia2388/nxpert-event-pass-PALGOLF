@@ -1,52 +1,8 @@
+@use '@angular/material' as mat;
+
 :host {
   display: block;
   container-type: inline-size; // the tools lay out by the panel's width, not the window's
-}
-
-// Wide panel: one row, emails | attendees | copy | Guest.
-.ap-tools {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
-  grid-template-areas: 'emails events copy guest';
-  align-items: center;
-  gap: 12px;
-
-  mat-form-field {
-    min-width: 0;
-  }
-}
-
-.ap-emails {
-  grid-area: emails;
-}
-.ap-events {
-  grid-area: events;
-}
-.ap-copy {
-  grid-area: copy;
-}
-
-// Same height as the outlined fields beside it.
-.ap-guest {
-  grid-area: guest;
-  height: 56px;
-}
-
-// Narrower panel: emails + Guest on top, attendees | copy underneath, edges lined up.
-@container (max-width: 1000px) {
-  .ap-tools {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-    grid-template-areas:
-      'emails emails guest'
-      'events copy copy';
-  }
-}
-
-@container (max-width: 520px) {
-  .ap-tools {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'emails' 'events' 'copy' 'guest';
-  }
 }
 
 .ap-opt-name {
@@ -58,6 +14,131 @@
 .ap-email {
   color: var(--mat-sys-on-surface-variant, #666);
   font-size: 13px;
+}
+
+.ap-toolbar,
+.ap-add-panel {
+  @include mat.form-field-density(-3);
+}
+
+.ap-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ap-methods {
+  @include mat.tabs-overrides(
+    (
+      active-indicator-height: 0,
+      divider-height: 0,
+      container-height: 34px,
+      label-text-size: 13px,
+      label-text-weight: 600,
+      label-text-tracking: 0,
+      active-label-text-color: #fff,
+      active-focus-label-text-color: #fff,
+      active-hover-label-text-color: #fff,
+      inactive-label-text-color: var(--mat-sys-on-surface-variant),
+    )
+  );
+
+  flex: none;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--mat-sys-surface, #fff);
+  box-shadow: var(--card-shadow);
+}
+
+.ap-method.mat-mdc-tab-link {
+  min-width: 0;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+
+  &:not(:last-child) {
+    margin-inline-end: 2px;
+  }
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
+    margin-inline-end: 5px;
+    font-size: 16px;
+  }
+
+  &:hover:not([aria-selected='true']) {
+    background: var(--tint-primary);
+  }
+
+  &[aria-selected='true'] {
+    background: var(--brand-grad);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--pg-blue);
+    outline-offset: -2px;
+  }
+}
+
+.ap-search {
+  flex: 1 1 240px;
+  min-width: 0;
+  max-width: 300px;
+  margin-inline-start: auto;
+}
+
+.ap-add-panel {
+  display: block;
+  margin-top: 8px;
+
+  mat-form-field {
+    display: flex;
+    min-width: 0;
+  }
+
+  .ap-guest {
+    height: 44px;
+  }
+}
+
+.ap-email-tab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+@container (max-width: 440px) {
+  .ap-toolbar {
+    gap: 6px;
+  }
+
+  .ap-method.mat-mdc-tab-link {
+    padding-inline: 6px;
+  }
+
+  .ap-method mat-icon,
+  .ap-search mat-icon {
+    display: none;
+  }
+}
+
+@container (max-width: 300px) {
+  .ap-methods {
+    @include mat.tabs-overrides(
+      (
+        label-text-size: 12px,
+      )
+    );
+
+    padding-inline: 3px;
+  }
+
+  .ap-method.mat-mdc-tab-link {
+    padding-inline: 4px;
+  }
 }
 
 .ap-count {

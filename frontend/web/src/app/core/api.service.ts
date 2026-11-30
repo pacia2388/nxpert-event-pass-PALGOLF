@@ -944,6 +944,9 @@ export class ApiService {
       quantity,
     });
   }
+  reorderRafflePrizes(id: number, prizeIds: number[]): Observable<Activity> {
+    return this.http.put<Activity>(this.url(`/api/activities/${id}/prizes/order`), { prizeIds });
+  }
   deleteRafflePrize(id: number, prizeId: number): Observable<void> {
     return this.http.delete<void>(this.url(`/api/activities/${id}/prizes/${prizeId}`));
   }

@@ -15,7 +15,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { finalize } from 'rxjs';
+import { Observable, finalize, map } from 'rxjs';
 import { ApiService } from '../../../../core/api.service';
 import { ConfirmService } from '../../../../core/confirm.service';
 import { Activity, ActivityParticipant, RaffleDraw, RafflePrize } from '../../../../core/models';
@@ -51,6 +51,8 @@ export class RaffleEditorComponent {
   readonly participants = signal<ActivityParticipant[]>([]);
   readonly draws = signal<RaffleDraw[]>([]);
   readonly savingPrizeId = signal<number | null>(null);
+  private readonly changingPrizeList = signal(false);
+  readonly prizesBusy = computed(() => this.changingPrizeList() || this.savingPrizeId() !== null);
   /** Asks the page to open the full-screen Play view for this raffle. */
   readonly playActivity = output<number>();
 
@@ -78,19 +80,26 @@ export class RaffleEditorComponent {
 
   addPrize(): void {
     const name = this.newPrize.trim();
-    if (!name || this.duplicatePrize()) return;
+    if (this.prizesBusy() || !name || this.duplicatePrize()) return;
     const a = this.activity();
-    this.api.addRafflePrize(a.id, name, this.newQuantity || 1).subscribe((p) => {
-      this.activity.set({ ...a, prizes: [...a.prizes, p] });
-      this.newPrize = '';
-      this.newQuantity = 1;
-    });
+    this.changePrizes(
+      a.id,
+      this.api.addRafflePrize(a.id, name, this.newQuantity || 1).pipe(
+        map((p) => {
+          if (this.activity().id === a.id) {
+            this.newPrize = '';
+            this.newQuantity = 1;
+          }
+          return [...a.prizes, p];
+        }),
+      ),
+    );
   }
 
   savePrize(p: RafflePrize, input: HTMLInputElement): void {
     const quantity = input.valueAsNumber;
     input.value = String(p.quantity);
-    if (this.savingPrizeId() !== null || Number.isNaN(quantity) || quantity === p.quantity) return;
+    if (this.prizesBusy() || Number.isNaN(quantity) || quantity === p.quantity) return;
 
     const id = this.activity().id;
     this.savingPrizeId.set(p.id);
@@ -106,18 +115,44 @@ export class RaffleEditorComponent {
       });
   }
 
+  movePrize(index: number, direction: -1 | 1): void {
+    const a = this.activity();
+    const target = index + direction;
+    if (this.prizesBusy() || target < 0 || target >= a.prizes.length) return;
+
+    const ids = a.prizes.map((p) => p.id);
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    this.changePrizes(
+      a.id,
+      this.api.reorderRafflePrizes(a.id, ids).pipe(map((saved) => saved.prizes)),
+    );
+  }
+
   async deletePrize(p: RafflePrize): Promise<void> {
+    if (this.prizesBusy()) return;
+    const id = this.activity().id;
     const ok = await this.confirm.confirm({
       title: `Delete "${p.name}"?`,
       message: 'No one has won it yet. It will no longer be offered on the wheel.',
       confirmText: 'Delete',
       tone: 'error',
     });
-    if (!ok) return;
     const a = this.activity();
-    this.api
-      .deleteRafflePrize(a.id, p.id)
-      .subscribe(() => this.activity.set({ ...a, prizes: a.prizes.filter((x) => x.id !== p.id) }));
+    if (!ok || this.prizesBusy() || a.id !== id) return;
+    this.changePrizes(
+      id,
+      this.api.deleteRafflePrize(id, p.id).pipe(map(() => a.prizes.filter((x) => x.id !== p.id))),
+    );
+  }
+
+  private changePrizes(id: number, request: Observable<RafflePrize[]>): void {
+    this.changingPrizeList.set(true);
+    request.pipe(finalize(() => this.changingPrizeList.set(false))).subscribe({
+      next: (prizes) => {
+        this.activity.update((a) => (a.id === id ? { ...a, prizes } : a));
+      },
+      error: () => {},
+    });
   }
 
   private replacePrize(p: RafflePrize): void {

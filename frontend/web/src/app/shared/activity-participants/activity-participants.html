@@ -1,78 +1,123 @@
-<div class="ap-tools">
-  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ap-emails">
-    <mat-label>Add users by email</mat-label>
+<div class="ap-toolbar">
+  <nav
+    mat-tab-nav-bar
+    class="ap-methods"
+    aria-label="Ways to add people"
+    [tabPanel]="addPanel"
+    [mat-stretch-tabs]="false"
+    disablePagination
+  >
+    @for (method of addMethods(); track method.id) {
+      <button
+        mat-tab-link
+        type="button"
+        class="ap-method"
+        [attr.aria-label]="method.label"
+        [active]="addMethod() === method.id"
+        (click)="addMethod.set(method.id)"
+      >
+        <mat-icon aria-hidden="true">{{ method.icon }}</mat-icon>
+        <span>{{ method.text }}</span>
+      </button>
+    }
+  </nav>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ap-search">
+    <mat-label>Search</mat-label>
+    <mat-icon matPrefix>search</mat-icon>
     <input
       matInput
-      [ngModel]="emailText()"
-      (ngModelChange)="emailText.set($event)"
-      [matAutocomplete]="contactAuto"
-      (keydown.enter)="$event.preventDefault(); addEmails()"
-      placeholder="name@example.com, *@company.com"
-      [disabled]="busy()"
+      type="search"
+      aria-label="Search participants"
+      [ngModel]="search()"
+      (ngModelChange)="search.set($event)"
     />
-    <mat-autocomplete #contactAuto="matAutocomplete">
-      @for (c of suggestions(); track c.id) {
-        <!-- The value is the whole box text, so picking replaces only the word being typed. -->
-        <mat-option [value]="withSuggestion(c)">
-          <span class="ap-opt-name">{{ c.fullName }}</span>
-          <span class="ap-opt-email">{{ c.email }}</span>
-        </mat-option>
-      }
-    </mat-autocomplete>
-    <button
-      mat-icon-button
-      matSuffix
-      type="button"
-      aria-label="Add these emails"
-      matTooltip="Add"
-      (click)="addEmails()"
-      [disabled]="busy() || !emailText().trim()"
-    >
-      <mat-icon>person_add</mat-icon>
-    </button>
   </mat-form-field>
-
-  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ap-events">
-    <mat-label>Add event attendees</mat-label>
-    <mat-select [ngModel]="null" (ngModelChange)="addEvent($event)" [disabled]="busy()">
-      @for (ev of events(); track ev.id) {
-        <mat-option [value]="ev.id">{{ ev.title }}</mat-option>
-      } @empty {
-        <mat-option disabled>No events</mat-option>
-      }
-    </mat-select>
-  </mat-form-field>
-
-  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ap-copy">
-    <mat-label>Copy list from</mat-label>
-    <mat-select
-      [ngModel]="null"
-      (ngModelChange)="copyFrom($event)"
-      (openedChange)="$event && loadOtherActivities()"
-      [disabled]="busy()"
-    >
-      @for (a of otherActivities(); track a.id) {
-        <mat-option [value]="a.id"
-          >{{ a.title }} ({{ a.kind }}, {{ a.participantCount }})</mat-option
-        >
-      } @empty {
-        <mat-option disabled>No other lists</mat-option>
-      }
-    </mat-select>
-  </mat-form-field>
-
-  <button
-    mat-stroked-button
-    type="button"
-    class="ap-guest"
-    (click)="openExternal()"
-    [disabled]="busy()"
-  >
-    <mat-icon>person_add_alt</mat-icon> Guest
-  </button>
 </div>
 
-<div class="ap-count">
+<mat-tab-nav-panel #addPanel class="ap-add-panel">
+  <div [hidden]="addMethod() !== 'email'">
+    <div class="ap-email-tab">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ap-emails">
+        <mat-label>Add users by email</mat-label>
+        <input
+          matInput
+          [ngModel]="emailText()"
+          (ngModelChange)="emailText.set($event)"
+          [matAutocomplete]="contactAuto"
+          (keydown.enter)="$event.preventDefault(); addEmails()"
+          placeholder="name@example.com, *@company.com"
+          [disabled]="busy()"
+        />
+        <mat-autocomplete #contactAuto="matAutocomplete">
+          @for (c of suggestions(); track c.id) {
+            <!-- The value is the whole box text, so picking replaces only the word being typed. -->
+            <mat-option [value]="withSuggestion(c)">
+              <span class="ap-opt-name">{{ c.fullName }}</span>
+              <span class="ap-opt-email">{{ c.email }}</span>
+            </mat-option>
+          }
+        </mat-autocomplete>
+        <button
+          mat-icon-button
+          matSuffix
+          type="button"
+          aria-label="Add these emails"
+          matTooltip="Add"
+          (click)="addEmails()"
+          [disabled]="busy() || !emailText().trim()"
+        >
+          <mat-icon>person_add</mat-icon>
+        </button>
+      </mat-form-field>
+      <button
+        mat-stroked-button
+        type="button"
+        class="ap-guest"
+        (click)="openExternal()"
+        [disabled]="busy()"
+      >
+        <mat-icon>person_add_alt</mat-icon> Guest
+      </button>
+    </div>
+  </div>
+  <div [hidden]="addMethod() !== 'event'">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ap-events">
+      <mat-label>Add event attendees</mat-label>
+      <mat-select [ngModel]="null" (ngModelChange)="addEvent($event)" [disabled]="busy()">
+        @for (ev of events(); track ev.id) {
+          <mat-option [value]="ev.id">{{ ev.title }}</mat-option>
+        } @empty {
+          <mat-option disabled>No events</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+  </div>
+  <div [hidden]="addMethod() !== 'activity'">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ap-copy">
+      <mat-label>{{ kind() === 'Raffle' ? 'Select nomination' : 'Copy list from' }}</mat-label>
+      <mat-select
+        [ngModel]="null"
+        (ngModelChange)="copyFrom($event)"
+        (openedChange)="$event && loadOtherActivities()"
+        [disabled]="busy()"
+      >
+        @for (a of otherActivities(); track a.id) {
+          <mat-option [value]="a.id"
+            >{{ a.title }} ({{ a.kind }}, {{ a.participantCount }})</mat-option
+          >
+        } @empty {
+          <mat-option disabled>No other lists</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+  </div>
+</mat-tab-nav-panel>
+
+<div class="ap-count" aria-live="polite">
+  @if (searchQuery() && participants().length) {
+    {{ visibleParticipants().length }} of
+  }
   {{ participants().length }} {{ participants().length === 1 ? 'person' : 'people' }}
   @if (kind() === 'Raffle') {
     · {{ totalEntries() }} {{ totalEntries() === 1 ? 'entry' : 'entries' }}
@@ -80,7 +125,7 @@
 </div>
 
 <div class="ap-list" role="list">
-  @for (p of participants(); track p.id) {
+  @for (p of visibleParticipants(); track p.id) {
     <div class="ap-row" role="listitem">
       <app-avatar [name]="p.name" [photo]="photos()[p.id]" [size]="36" />
       <div class="ap-who">
@@ -164,6 +209,10 @@
       </span>
     </div>
   } @empty {
-    <p class="ap-empty">No one yet. Add users by email, an event's attendees, or a guest.</p>
+    @if (participants().length) {
+      <p class="ap-empty">No participants match your search.</p>
+    } @else {
+      <p class="ap-empty">No one yet. Add users by email, an event's attendees, or a guest.</p>
+    }
   }
 </div>
