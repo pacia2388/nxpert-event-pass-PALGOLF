@@ -1,8 +1,9 @@
 import { Injectable } from '@angular/core';
+import { savedFaceApiFile } from './offline-face.service';
+import { faceLog } from './face-log';
 
 // A detected face with everything needed to judge capture quality.
 export interface FaceSample {
-  descriptor: Float32Array;
   score: number;
   box: { x: number; y: number; width: number; height: number };
   // face-api FaceLandmarks68 (has getLeftEye/getRightEye/getNose/... helpers).
@@ -13,9 +14,9 @@ export interface FaceSample {
 }
 
 /**
- * Face detection + 128-d descriptor computation, entirely in the browser via
- * @vladmandic/face-api (lazy-loaded so it never weighs down the main bundle).
- * Models are fetched from a CDN on first use.
+ * Finds a face and its landmarks in the browser via @vladmandic/face-api (lazy-loaded), to check
+ * that it is clear, close and front-facing. It never recognizes anyone: that is ArcFace (the face
+ * engine, or BrowserArcFaceService offline). Only the detector + landmark models (~0.5 MB) load.
  */
 @Injectable({ providedIn: 'root' })
 export class FaceService {
@@ -38,33 +39,38 @@ export class FaceService {
           /* fall back to whatever backend is available */
         }
         await faceapi.tf?.ready?.();
+        // A check-in PC reads the models saved with the event bundle (no network needed); a
+        // phone has none saved and fetches them from face-models/.
+        const fetchSaved = async (input: RequestInfo | URL, init?: RequestInit) => {
+          const saved = await savedFaceApiFile(String(input));
+          faceLog.info(`Face finder file ${String(input)}: ${saved ? 'saved copy' : 'network'}`);
+          return saved ?? fetch(input, init);
+        };
+        try {
+          // Pass the whole environment: monkeyPatch otherwise replaces createCanvasElement with
+          // `new HTMLCanvasElement()`, which browsers refuse, and every detection fails.
+          faceapi.env.monkeyPatch({ ...faceapi.env.getEnv(), fetch: fetchSaved });
+        } catch (err) {
+          faceLog.warn('Saved face finder files unavailable; loading from face-models/', err);
+        }
+        const started = performance.now();
         await faceapi.nets.tinyFaceDetector.loadFromUri(this.MODEL_URL);
         await faceapi.nets.faceLandmark68Net.loadFromUri(this.MODEL_URL);
-        await faceapi.nets.faceRecognitionNet.loadFromUri(this.MODEL_URL);
+        faceLog.info(
+          `Face finder ready (backend ${faceapi.tf?.getBackend?.() ?? '?'}, ${Math.round(performance.now() - started)} ms)`,
+        );
         this.faceapi = faceapi;
-      })();
+      })().catch((err: unknown) => {
+        faceLog.error('Face finder could not load', err);
+        this.loading = undefined; // let the next try load again
+        throw err;
+      });
     }
     return this.loading;
   }
 
-  /** Detects a single face and returns its 128-d descriptor, or null if no face was found. */
-  async describe(
-    input: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement,
-  ): Promise<Float32Array | null> {
-    await this.ensureLoaded();
-    const f = this.faceapi;
-    const det = await f
-      .detectSingleFace(
-        input,
-        new f.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }),
-      )
-      .withFaceLandmarks()
-      .withFaceDescriptor();
-    return det?.descriptor ?? null;
-  }
-
   /**
-   * Detects a single face and returns its descriptor plus geometry (box, landmarks, score),
+   * Detects a single face and returns its geometry (box, landmarks, score),
    * used to judge whether the face is centered, close enough, and facing the camera for
    * auto-capture. Returns null when no face is found.
    */
@@ -78,12 +84,10 @@ export class FaceService {
         input,
         new f.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }),
       )
-      .withFaceLandmarks()
-      .withFaceDescriptor();
+      .withFaceLandmarks();
     if (!det) return null;
     const d = det.detection;
     return {
-      descriptor: det.descriptor,
       score: d.score,
       box: { x: d.box.x, y: d.box.y, width: d.box.width, height: d.box.height },
       landmarks: det.landmarks,
@@ -95,7 +99,7 @@ export class FaceService {
   /**
    * How squarely a detected face looks at the camera: yaw = nose offset from the eye midpoint
    * (in eye-distances, 0 = straight on), roll = eye-line tilt in degrees. Null when landmarks are
-   * unavailable. Turned or tilted faces give unreliable descriptors, so matching skips them.
+   * unavailable. Turned or tilted faces recognize badly, so check-in skips them.
    */
   pose(sample: FaceSample): { yaw: number; roll: number } | null {
     try {
@@ -114,15 +118,5 @@ export class FaceService {
     } catch {
       return null;
     }
-  }
-
-  /** Euclidean distance between two descriptors (lower = more similar; ~0.5 is a good match). */
-  distance(a: ArrayLike<number>, b: ArrayLike<number>): number {
-    let s = 0;
-    for (let i = 0; i < a.length; i++) {
-      const d = a[i] - b[i];
-      s += d * d;
-    }
-    return Math.sqrt(s);
   }
 }

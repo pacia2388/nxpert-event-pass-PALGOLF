@@ -96,7 +96,7 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Sms:Enabled", "false");
         // No real provider can be reached from a test, even if a test turns a channel on.
         foreach (var key in new[] { "Email:Host", "Email:User", "Email:Password", "Viber:ProjectId", "Viber:KeyId", "Viber:KeySecret", "Viber:AppId",
-                     "Sms:BaseUrl", "Sms:ApiKey", "Sms:ApiSecret", "FaceEngine:ApiKey" })
+                     "Sms:BaseUrl", "Sms:ApiKey", "Sms:ApiSecret", "FaceEngine:ApiKey", "FaceEngine:BaseUrl" })
             builder.UseSetting(key, "");
         _ = ClearSentOnce.Value;
         builder.UseSetting("Email:TestSendDir", SentDir("email"));
@@ -121,9 +121,13 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
             // The background mail schedulers have nothing to do in a test run.
             var schedulers = services
                 .Where(d => d.ServiceType == typeof(IHostedService)
-                    && d.ImplementationType?.Name is "InvitationEmailScheduler" or "MailPlanScheduler" or "EmailRetryScheduler" or "EventFeedbackScheduler")
+                    && d.ImplementationType?.Name is "InvitationEmailScheduler" or "MailPlanScheduler" or "EmailRetryScheduler" or "EventFeedbackScheduler"
+                        or "FaceEmbeddingBackfill")
                 .ToList();
             foreach (var d in schedulers) services.Remove(d);
+            // No face engine in tests: every photo gets its own random face, so no test's face
+            // collides with another's. FaceMatcherTests covers the duplicate logic itself.
+            services.AddSingleton<IFaceEngine, RandomFaceEngine>();
         });
     }
 

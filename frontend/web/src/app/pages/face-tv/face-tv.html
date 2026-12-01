@@ -96,6 +96,10 @@
            pass. Face and Auto look at the whole picture, so they show none. -->
         @if (scanMode() === 'qr') {
           <div class="qr-viewfinder" aria-hidden="true"><div class="qr-frame"></div></div>
+        } @else {
+          <span class="face-matcher" [class.device]="faceMatcher() !== 'server'">
+            {{ matcher.label(faceMatcher()) }}
+          </span>
         }
         <!-- Drag the corner to resize; double-click resets. Hidden in fullscreen. -->
         <button
@@ -138,20 +142,36 @@
       @if (cameraProblem()) {
         <p class="stage-problem" role="status">{{ cameraProblem() }}</p>
       }
-      @if (!engineOnline() || galleryError()) {
+      @if (!matcher.localOnly() && (!engineOnline() || galleryError())) {
         <p class="stage-problem" role="status">
-          {{ !engineOnline() ? 'Face engine offline — retrying' : galleryMessage() }}
+          {{
+            !engineOnline()
+              ? 'Face engine offline — checking in on this device'
+              : galleryMessage()
+          }}
         </p>
+      }
+      @if (!faceUsable()) {
+        <p class="stage-problem" role="status">
+          Download the event bundle on the
+          <a [routerLink]="['/admin/events', eventId]">event page</a> to start face check-in. QR
+          scanning works meanwhile.
+        </p>
+      } @else if (bundleAt(); as at) {
+        <p class="stage-info">Event data downloaded {{ formatAge(at) }}</p>
       }
     </div>
 
     <div class="stage-actions">
+      <mat-icon class="net-status" [class]="'net-status ' + net().state" role="img"
+        [attr.aria-label]="net().label" [title]="net().label">{{ net().icon }}</mat-icon>
       <div class="mode-switch" role="group" aria-label="Check in with">
         @for (m of scanModes; track m.value) {
           <button
             type="button"
             [class.active]="scanMode() === m.value"
             [attr.aria-pressed]="scanMode() === m.value"
+            [disabled]="m.value !== 'qr' && !faceUsable()"
             (click)="setScanMode(m.value)"
           >
             {{ m.label }}
@@ -273,6 +293,8 @@
     </div>
 
     <div class="stage-actions">
+      <mat-icon class="net-status" [class]="'net-status ' + net().state" role="img"
+        [attr.aria-label]="net().label" [title]="net().label">{{ net().icon }}</mat-icon>
       <div class="mode-switch" role="group" aria-label="Banner display">
         @for (f of bannerFits; track f.value) {
           <button

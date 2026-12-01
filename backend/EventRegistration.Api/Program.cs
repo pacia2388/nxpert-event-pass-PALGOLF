@@ -62,6 +62,9 @@ builder.Services.AddHostedService<InvitationEmailScheduler>();
 builder.Services.AddScoped<MailPlanAudience>();
 builder.Services.AddScoped<MailPlanDispatcher>();
 builder.Services.AddSingleton<PastedImageFetcher>();
+// Second opinion on duplicate faces; a slow engine must not hold up registration for long.
+builder.Services.AddHttpClient<IFaceEngine, FaceEngineClient>(c => c.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHostedService<FaceEmbeddingBackfill>();
 builder.Services.AddHostedService<MailPlanScheduler>();
 var viberSettings = builder.Configuration.GetSection("Viber").Get<ViberSettings>() ?? new ViberSettings();
 builder.Services.AddSingleton(viberSettings);
@@ -134,7 +137,9 @@ builder.Services.AddAuthorization(o =>
 
 // ---- CORS: allow-all for the demo (see appsettings note; tighten before real use) ----
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
-    p.SetIsOriginAllowed(_ => true).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
+    p.SetIsOriginAllowed(_ => true).AllowAnyHeader().AllowAnyMethod().AllowCredentials()
+        // The check-in pages keep the local bundle's ETag for "unchanged" (304) refreshes.
+        .WithExposedHeaders("ETag")));
 
 // A composed email may carry up to 25 MB of attachments plus its inline images. Let the multipart
 // reader accept that; the built email is still checked against the 25 MB limit.

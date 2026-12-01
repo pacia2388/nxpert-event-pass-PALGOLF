@@ -78,6 +78,27 @@
         }
       </div>
 
+      <div class="verify-row">
+        <mat-slide-toggle
+          [checked]="matcher.localOnly()"
+          (change)="matcher.setLocalOnly($event.checked)"
+          title="Use this browser’s saved face model and event data on the scanner and Face TV. Check-ins still sync normally."
+        >Use local bundle</mat-slide-toggle>
+        @if (matcher.localOnly() && !matcher.usable()) {
+          <span class="muted">Download or import this event’s bundle to recognize faces.</span>
+        }
+      </div>
+
+      @if (matcher.localOnly()) {
+        <label class="local-scan-wait">
+          <span>Local scan wait · {{ matcher.localWaitMs() }} ms</span>
+          <input #localWait type="range" min="100" max="400" step="1"
+            [value]="matcher.localWaitMs()"
+            [attr.aria-valuetext]="matcher.localWaitMs() + ' milliseconds'"
+            (input)="matcher.setLocalWaitMs(localWait.valueAsNumber)" />
+        </label>
+      }
+
       @if (sessions().length) {
         <mat-form-field appearance="outline" class="session-select" subscriptSizing="dynamic">
           <mat-label>Sub-event</mat-label>
@@ -105,7 +126,7 @@
       aria-label="Scan input source"
     >
       @if (scanAction() === 'checkin') {
-        <mat-button-toggle value="auto"
+        <mat-button-toggle value="auto" [disabled]="!matcher.usable()"
           ><mat-icon>auto_awesome</mat-icon> Auto<span class="lbl-extra">
             (QR + Face)</span
           ></mat-button-toggle
@@ -118,9 +139,19 @@
         ><mat-icon>qr_code_scanner</mat-icon> Barcode</mat-button-toggle
       >
       @if (scanAction() === 'checkin') {
-        <mat-button-toggle value="face"><mat-icon>face</mat-icon> Face</mat-button-toggle>
+        <mat-button-toggle value="face" [disabled]="!matcher.usable()"
+          ><mat-icon>face</mat-icon> Face</mat-button-toggle
+        >
       }
     </mat-button-toggle-group>
+    @if (scanAction() === 'checkin' && !matcher.usable()) {
+      <p class="muted meal-mode-note">
+        <mat-icon class="inline-icon">info</mat-icon>
+        Download the event bundle on the
+        <a [routerLink]="['/admin/events', eventId]">event page</a> to start face check-in. QR
+        scanning works meanwhile.
+      </p>
+    }
     @if (mode() === 'auto') {
       <p class="muted meal-mode-note auto-note">
         <mat-icon class="inline-icon">auto_awesome</mat-icon>
@@ -134,7 +165,17 @@
 
     <!-- Offline / sync status -->
     <div class="offline-bar" [class.is-offline]="!offline.online()">
-      @if (offline.online()) {
+      @if (offline.online() && !offline.serverReachable()) {
+        <span class="net-chip offline" title="The server isn't answering. Check-ins are saved on this device."
+          ><mat-icon class="inline-icon">cloud_off</mat-icon> Server not reachable</span
+        >
+      } @else if (offline.online() && offline.speed() === 'slow') {
+        <span
+          class="net-chip slow"
+          title="The server is answering slowly. Check-ins may take longer."
+          ><mat-icon class="inline-icon">network_wifi_1_bar</mat-icon> Slow connection</span
+        >
+      } @else if (offline.online()) {
         <span class="net-chip online"><mat-icon class="inline-icon">wifi</mat-icon> Online</span>
       } @else {
         <span class="net-chip offline"
@@ -152,20 +193,28 @@
       @if (syncMsg()) {
         <span class="muted sync-msg">{{ syncMsg() }}</span>
       }
-      <button
-        mat-stroked-button
-        (click)="bundleFile.click()"
-        matTooltip="Load an offline bundle file exported from the event page"
-      >
-        <mat-icon>upload_file</mat-icon> Import bundle
-      </button>
-      <input
-        #bundleFile
-        type="file"
-        accept="application/json,.json"
-        hidden
-        (change)="importBundle($event)"
-      />
+      <span class="muted face-data-status">
+        @if (matcher.status(); as s) {
+          @if (s.people !== null) {
+            Face data: {{ s.people }} people, {{ s.downloadedAt | date: 'MMM d, h:mm a' }}
+            @if (!s.model) {
+              · face engine model not saved yet
+            } @else if (s.mismatch) {
+              · made with another face engine model
+            }
+          } @else {
+            No face data on this PC
+          }
+        }
+        @if (bundleAt(); as at) {
+          · event data {{ at | date: 'MMM d, h:mm a' }}
+        }
+        @if (!matcher.usable()) {
+          ·
+          <a [routerLink]="['/admin/events', eventId]">Download the event bundle on the event page</a>
+        }
+      </span>
+      <app-bundle-buttons [eventId]="eventId" (changed)="onBundleChanged()" />
       @if (offline.online() && offline.pending() > 0) {
         @if (offline.syncing()) {
           <button mat-stroked-button disabled>
@@ -235,8 +284,9 @@
           >
           @if (mode() === 'auto' && faceReady()) {
             <span class="muted scan-live"
-              ><mat-icon class="inline-icon">face</mat-icon> Face on</span
+              ><mat-icon class="inline-icon">face</mat-icon> {{ faceHint() }}</span
             >
+            <ng-container *ngTemplateOutlet="faceMatcherLabel" />
           }
         } @else if (!starting()) {
           <button mat-flat-button color="primary" (click)="start()">
@@ -305,7 +355,7 @@
           <mat-card-content>
             <mat-icon color="warn">no_accounts</mat-icon>
             <p>{{ faceError() }}</p>
-            <button mat-flat-button color="primary" (click)="setMode('face')">Retry</button>
+            <button mat-flat-button color="primary" (click)="startFace()">Retry</button>
           </mat-card-content>
         </mat-card>
       }
@@ -313,12 +363,13 @@
       <div class="scan-controls">
         @if (faceLoading()) {
           <span class="muted scan-live"
-            ><mat-spinner diameter="18"></mat-spinner> Loading face models…</span
+            ><mat-spinner diameter="18"></mat-spinner> Opening face camera…</span
           >
         } @else if (faceReady()) {
           <span class="muted scan-live"
-            ><mat-icon class="inline-icon pulse">sensors</mat-icon> Watching for faces…</span
+            ><mat-icon class="inline-icon pulse">sensors</mat-icon> {{ faceHint() }}</span
           >
+          <ng-container *ngTemplateOutlet="faceMatcherLabel" />
         }
         @if (canSwitchCamera() && (faceReady() || switchingCamera())) {
           <button
@@ -497,6 +548,13 @@
 }
 
 <!-- Shared event totals (database snapshot), with an explicit label when they may be outdated. -->
+<!-- Where faces are recognized (ArcFace either way): the face engine, this device, or off. -->
+<ng-template #faceMatcherLabel>
+  <span class="face-matcher" [class.device]="matcher.state() !== 'server'">
+    {{ matcher.label() }}
+  </span>
+</ng-template>
+
 <ng-template #attendanceCounter>
   <span class="count-chip attendance-total" aria-live="polite" aria-atomic="true">
     <mat-icon class="inline-icon">how_to_reg</mat-icon>

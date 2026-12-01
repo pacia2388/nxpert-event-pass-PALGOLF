@@ -48,6 +48,16 @@ class RecognitionResponse(BaseModel):
     faces: list[RecognizedFace]
 
 
+class EmbeddingResponse(BaseModel):
+    embedding_model: str
+    match_threshold: float
+    top_k: int
+    embedding: list[float]
+    templates: list[list[float]] = Field(
+        description="Enrollment templates: as taken, mirrored, darkened, low resolution."
+    )
+
+
 class VerificationResponse(BaseModel):
     similarity: float
     match_threshold: float

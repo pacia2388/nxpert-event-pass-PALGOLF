@@ -14,13 +14,15 @@ namespace EventRegistration.Api.Controllers;
 public class UsersController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly IFaceEngine _faceEngine;
     private readonly NotificationService _notify;
     private readonly PasswordSetupService _passwordSetup;
     private readonly UserFieldCatalog _userFields;
 
     public UsersController(AppDbContext db, NotificationService notify, PasswordSetupService passwordSetup,
-        UserFieldCatalog userFields)
+        UserFieldCatalog userFields, IFaceEngine faceEngine)
     {
+        _faceEngine = faceEngine;
         _db = db;
         _notify = notify;
         _passwordSetup = passwordSetup;
@@ -35,7 +37,7 @@ public class UsersController : ControllerBase
         u.Id, u.FullName, u.FirstName, u.MiddleInitial, u.LastName, u.SenateNo, u.Level,
         u.Email, u.Username, u.Role, u.Organization, u.Phone, u.NotificationChannel,
         u.CanConfirmRegistrations, u.EmailVerified, u.CreatedAt,
-        includePhoto ? u.PhotoUrl : null, !string.IsNullOrEmpty(u.FaceDescriptor), u.Birthdate,
+        includePhoto ? u.PhotoUrl : null, u.FacePhoto != null, u.Birthdate,
         u.DeactivatedAt, TeamId: null,
         Department: _userFields.DepartmentEnabled ? u.Department : null,
         JobRole: _userFields.JobRoleEnabled ? u.JobRole : null,
@@ -68,23 +70,6 @@ public class UsersController : ControllerBase
             return "Notification channel must be Email, Viber, or Both.";
         if (NotificationChannels.UsesViber(channel) && string.IsNullOrWhiteSpace(phone))
             return "A phone number is required when notifications are sent by mobile.";
-        return null;
-    }
-
-    // A face descriptor is a JSON array of exactly 128 finite floats.
-    private static string? ValidateFace(string? face)
-    {
-        if (string.IsNullOrEmpty(face)) return null; // null/"" handled by caller (unchanged/clear)
-        try
-        {
-            var arr = System.Text.Json.JsonSerializer.Deserialize<float[]>(face);
-            if (arr is null || arr.Length != 128 || arr.Any(f => float.IsNaN(f) || float.IsInfinity(f)))
-                return "The captured face data is invalid. Please re-capture.";
-        }
-        catch
-        {
-            return "The captured face data is invalid. Please re-capture.";
-        }
         return null;
     }
 
@@ -134,7 +119,7 @@ public class UsersController : ControllerBase
         if (await _db.Users.AnyAsync(u => u.Email == email))
             return Conflict(new { message = "An account with that email already exists." });
 
-        var photoError = ValidatePhoto(req.Photo) ?? ValidatePhoto(req.FacePhoto) ?? ValidateFace(req.Face);
+        var photoError = ValidatePhoto(req.Photo) ?? ValidatePhoto(req.FacePhoto);
         if (photoError is not null) return BadRequest(new { message = photoError });
 
         var (phone, phoneError) = await PhoneNumber.ValidateAsync(_db, req.Phone);
@@ -148,10 +133,12 @@ public class UsersController : ControllerBase
         var gender = _userFields.CleanGender(req.Gender, out var genderError);
         if (genderError is not null) return BadRequest(new { message = genderError });
 
-        if (!string.IsNullOrEmpty(req.Face))
+        FaceMatcher.FaceCheck? check = null;
+        if (!string.IsNullOrEmpty(req.FacePhoto))
         {
-            var owner = await FaceMatcher.FindDuplicateOwnerAsync(_db, req.Face, 0);
-            if (owner is not null)
+            check = await FaceMatcher.FindDuplicateOwnerAsync(_db, _faceEngine, req.FacePhoto, 0, _notify);
+            if (check.Error is not null) return StatusCode(check.Status, new { message = check.Error });
+            if (check.Duplicate is { } owner)
                 return Conflict(new { message = $"This face is already registered to {owner}." });
         }
 
@@ -177,8 +164,8 @@ public class UsersController : ControllerBase
             Phone = phone,
             NotificationChannel = channel,
             PhotoUrl = string.IsNullOrEmpty(req.Photo) ? null : req.Photo,
-            FaceDescriptor = string.IsNullOrEmpty(req.Face) ? null : req.Face,
-            FacePhoto = string.IsNullOrEmpty(req.Face) ? null : req.FacePhoto,
+            FacePhoto = string.IsNullOrEmpty(req.FacePhoto) ? null : req.FacePhoto,
+            FaceEmbedding = check?.Embedding,
             Birthdate = req.Birthdate,
             CanConfirmRegistrations = req.CanConfirmRegistrations,
             CompanyId = 1,
@@ -384,13 +371,15 @@ public class UsersController : ControllerBase
         if (BirthdateRules.Validate(req.Birthdate) is { } birthdateError)
             return BadRequest(new { message = birthdateError });
 
-        var photoError = ValidatePhoto(req.Photo) ?? ValidatePhoto(req.FacePhoto) ?? ValidateFace(req.Face);
+        var photoError = ValidatePhoto(req.Photo) ?? ValidatePhoto(req.FacePhoto);
         if (photoError is not null) return BadRequest(new { message = photoError });
 
-        if (!string.IsNullOrEmpty(req.Face))
+        FaceMatcher.FaceCheck? check = null;
+        if (!string.IsNullOrEmpty(req.FacePhoto))
         {
-            var owner = await FaceMatcher.FindDuplicateOwnerAsync(_db, req.Face, id);
-            if (owner is not null)
+            check = await FaceMatcher.FindDuplicateOwnerAsync(_db, _faceEngine, req.FacePhoto, id, _notify);
+            if (check.Error is not null) return StatusCode(check.Status, new { message = check.Error });
+            if (check.Duplicate is { } owner)
                 return Conflict(new { message = $"This face is already registered to {owner}." });
         }
 
@@ -443,38 +432,15 @@ public class UsersController : ControllerBase
             photoChanged = photo != user.PhotoUrl;
             user.PhotoUrl = photo;
         }
-        if (req.Face is not null) // null = leave unchanged; "" = clear the face registration
-            user.FaceDescriptor = req.Face.Length == 0 ? null : req.Face;
-        // The face capture is stored apart from the display photo; clearing the face removes both.
+        // The face is the captured photo (ArcFace works from it). null = leave unchanged; "" = clear.
         var facePhotoChanged = req.FacePhoto is not null || req.Face == "";
         if (facePhotoChanged)
-            user.FacePhoto = req.Face == "" || req.FacePhoto == "" ? null : req.FacePhoto;
+            user.FacePhoto = string.IsNullOrEmpty(req.FacePhoto) ? null : req.FacePhoto;
+        if (check?.Embedding is { } embedding) user.FaceEmbedding = embedding;
         user.CanConfirmRegistrations = req.CanConfirmRegistrations;
         await _db.SaveChangesAsync();
-        if (photoChanged || facePhotoChanged) await _notify.UserPhotoChangedAsync(user.Id);
+        if (photoChanged || facePhotoChanged) await _notify.UserPhotoChangedAsync(user.Id, check?.Embedding is not null);
         return Ok(ToDto(user, includePhoto: true));
-    }
-
-    // ---- Registered face descriptors (for facial-recognition check-in) ----
-    [HttpGet("face-descriptors")]
-    public async Task<ActionResult<IEnumerable<FaceDescriptorDto>>> FaceDescriptors()
-    {
-        var rows = await _db.Users
-            .Where(u => u.FaceDescriptor != null)
-            .Select(u => new { u.Id, u.FullName, u.FaceDescriptor })
-            .ToListAsync();
-
-        var list = new List<FaceDescriptorDto>();
-        foreach (var r in rows)
-        {
-            try
-            {
-                var d = System.Text.Json.JsonSerializer.Deserialize<float[]>(r.FaceDescriptor!);
-                if (d is { Length: 128 }) list.Add(new FaceDescriptorDto(r.Id, r.FullName, d));
-            }
-            catch { /* skip malformed */ }
-        }
-        return Ok(list);
     }
 
     // ---- Deactivate / reactivate: the account keeps its registrations, team and passes, but can no

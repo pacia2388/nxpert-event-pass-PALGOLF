@@ -285,6 +285,9 @@ namespace EventRegistration.Api.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("Venue")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -1154,10 +1157,16 @@ namespace EventRegistration.Api.Migrations
                     b.Property<int?>("DeletedByUserId")
                         .HasColumnType("int");
 
+                    b.Property<DateTime>("DisplayPhotoChangedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("EventId")
                         .HasColumnType("int");
 
-                    b.Property<string>("FaceDescriptor")
+                    b.Property<DateTime>("FaceChangedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("FaceEmbedding")
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("FacePhoto")
@@ -1220,6 +1229,9 @@ namespace EventRegistration.Api.Migrations
 
                     b.Property<Guid>("Token")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<int?>("UserId")
                         .HasColumnType("int");
@@ -1402,6 +1414,9 @@ namespace EventRegistration.Api.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<DateTime>("DisplayPhotoChangedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -1413,7 +1428,10 @@ namespace EventRegistration.Api.Migrations
                     b.Property<bool>("EmailVerified")
                         .HasColumnType("bit");
 
-                    b.Property<string>("FaceDescriptor")
+                    b.Property<DateTime>("FaceChangedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("FaceEmbedding")
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("FacePhoto")
@@ -1486,6 +1504,9 @@ namespace EventRegistration.Api.Migrations
                     b.Property<string>("SenateNo")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("Username")
                         .IsRequired()

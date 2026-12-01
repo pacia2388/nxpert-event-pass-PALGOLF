@@ -174,7 +174,8 @@ You can change your answers to an event's questions until you check in or the ev
 
 **My Account** lets you update your **profile photo**, **face recognition** (**Register face** /
 **Re-capture face** / **Remove face** — the welcome screen always shows the photo you uploaded,
-not the face capture), **name**, **ID No.**, **Designation**, **birthdate**
+not the face capture; a captured or removed face shows **"not saved yet"** until you click **Save
+changes**, and leaving the page first asks whether to leave without saving), **name**, **ID No.**, **Designation**, **birthdate**
 (required — accounts without one must add it before saving), **chapter**, **Department** / **Job role** / **Gender** (optional; only when the organizer turns
 them on),
 **Send my pass via** (Email or Viber — a phone is needed for Viber), and **change your password**

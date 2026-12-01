@@ -359,6 +359,24 @@
     linear-gradient(#fff 0 0) right bottom / var(--line) var(--arm);
   background-repeat: no-repeat;
 }
+// Bottom-right of the camera feed: which model is recognizing faces.
+.face-matcher {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 55%);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+
+  &.device {
+    background: rgb(176 96 0 / 80%);
+  }
+}
+
 // Resize grip on the top-right corner (the corner away from the screen edges).
 .camera-resize {
   position: absolute;
@@ -395,7 +413,8 @@
 // Top-left: any engine / banner problem.
 .stage-status {
   position: absolute;
-  top: 16px;
+  // Below the toolbar row (top right), which can be as wide as the stage.
+  top: 64px;
   left: 16px;
   z-index: 1;
   display: flex;
@@ -411,8 +430,17 @@
   line-height: 1.4;
   color: var(--status-bad);
   border: 1px solid var(--status-bad);
-  border-radius: 999px;
+  // Rounded, not a pill: a long engine message wraps onto two lines.
+  border-radius: 12px;
   padding: 3px 10px;
+  a {
+    color: inherit;
+  }
+}
+.stage-info {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.7;
 }
 
 // One inline row; on a narrow screen the row scrolls instead of wrapping.
@@ -456,6 +484,22 @@
       border-color: var(--status-good);
       background: var(--status-good-soft);
     }
+  }
+}
+// Toolbar wifi icon, left of the buttons: connection to the server.
+.stage-actions .net-status {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  font-size: 28px;
+  margin-right: 8px;
+  color: var(--status-good);
+
+  &.slow {
+    color: var(--status-warn);
+  }
+  &.offline {
+    color: var(--status-bad);
   }
 }
 // QR / Face / Auto: one segmented control, the active choice highlighted.
@@ -750,4 +794,9 @@
   .camera-face {
     transition: none;
   }
+}
+
+// No toolbar in fullscreen: the status goes back to the top.
+:host-context(:fullscreen) .stage-status {
+  top: 16px;
 }

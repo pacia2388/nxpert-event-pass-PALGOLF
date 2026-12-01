@@ -32,6 +32,8 @@ export interface PlanSend {
   attachments?: MailAttachment[];
   status: MailSendStatus;
   recipientCount: number;
+  emailSentCount: number;
+  viberSentCount: number;
   lastError: string | null;
 }
 
@@ -76,6 +78,8 @@ export function toPlanSend(s: MailPlanSendDto): PlanSend {
     attachments: s.attachments ?? [],
     status: s.status,
     recipientCount: s.recipientCount,
+    emailSentCount: s.emailSentCount ?? 0,
+    viberSentCount: s.viberSentCount ?? 0,
     lastError: s.lastError,
   };
 }

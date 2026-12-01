@@ -203,12 +203,28 @@ Forms show the mobile option as "Mobile (Viber)" or "Mobile (SMS)" after the Set
 | What | Only **confirmed** registrations. Otherwise "Not confirmed" |
 | Repeat | "Already checked in" |
 | Verify only | Pass is looked up and shown, no check-in recorded |
-| Methods | `Scan` (QR / barcode), `Face` (browser face match or face engine TV), `Manual` (Attendance tab) |
-| Offline | Scanner queues check-ins on the device and syncs via `POST /api/checkin/sync`; or load the event's **Offline bundle** |
+| Methods | `Scan` (QR / barcode), `Face` (ArcFace: the face engine, or this browser on the saved bundle), `Manual` (Attendance tab) |
+| Offline / slow | With the **event bundle** saved in the browser, the scanner and TV check in from it and queue (`POST /api/checkin/sync`); otherwise check-ins wait for the server |
 
-Face TV: the browser sends webcam frames to the face engine, which matches against the event's
-registrant photos (gallery from `GET /api/face-engine/events/{id}/gallery`). Recognized people
-are checked in through the normal check-in endpoints, so the same rules apply.
+Faces are recognized with **ArcFace only**; face-api (in the browser) only finds faces and checks
+pose. Online and fast: the scanner sends a good frame to the engine (`POST /api/v1/recognize?event_id=`)
+and the TV streams frames (`/stream/start` with `event_id`). Offline, slow (median of the last 3
+server answers ≥ 1.5 s, or no answer in 5 s / 10 s on the TV) or engine down: ArcFace runs in the
+browser (`core/arcface/`, onnxruntime-web) on the saved face data, and the TV uploads no frames.
+Face / Auto mode stay off until the event bundle is saved in that browser (QR always works).
+
+The engine loads each event's faces from the API's saved templates
+(`GET /api/face-engine/events/{id}/templates?since=`, photos only when their hash changes via
+`.../people/{personId}/photo`), one gallery per event.
+
+**Event bundle** (`GET /api/events/{id}/offline-bundle`, policy `ConfirmRegistrations`): event,
+sessions, members, registrations, form fields and `faceData` (ArcFace templates from
+`FaceEmbedding`, confirmed registrants). Refreshes fetch only changes: `ETag` / `If-None-Match`
+→ 304; `?since=<generatedAt>` → changed rows + every current token; photos by version
+(`photoVersion`, fetched through `GET /api/events/{id}/offline-photos?keys=`); `?photos=true`
+inlines photos. Files: `.nxdata` (event data, photos inline, face data) and `.nxface` (face engine
+model: ArcFace `det_10g` + `w600k_r50` and face-api detector + landmarks, each SHA-256 checked on
+import).
 
 ## 9. Event detail page (admin)
 
@@ -221,7 +237,8 @@ are checked in through the normal check-in endpoints, so the same rules apply.
 | Feedback | Average rating and comments |
 | Viber blast | Message (≤ 1000 chars) to registrants who use Viber |
 | Edit / Close / Reopen / Delete | Lifecycle (section 2) |
-| Offline bundle | Data file for offline check-in |
+| Download event bundle ▾ | Sync changed event data and missing or outdated model files to this browser. The menu downloads a complete event snapshot (`.nxdata`) or freshly downloads the entire face engine model (`.nxface`). |
+| Import bundle ▾ | Event data from a `.nxdata` / old `.json` file; ▾ = face engine model from `.nxface` (also on the scanner) |
 
 ## 10. Known gaps
 

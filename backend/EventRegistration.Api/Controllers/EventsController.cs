@@ -360,70 +360,121 @@ public class EventsController : ControllerBase
         return Ok(events.Select(e => BuildLite(e, ev, ses)));
     }
 
-    // ---- Offline bundle: full snapshot for offline scanning + registration of one event ----
+    // ---- Local bundle: snapshot for offline scanning + registration of one event ----
+    // ETag / If-None-Match: unchanged → 304. since=<generatedAt of the saved copy>: only rows changed
+    // since then (+ every current token). photos=true: photos and banner inline (first download,
+    // file export); otherwise only their versions, fetched through offline-photos when they change.
     [HttpGet("{id:int}/offline-bundle"), Authorize(Policy = Permissions.ConfirmRegistrationsPolicy)]
-    public async Task<ActionResult<OfflineBundleDto>> OfflineBundle(int id)
+    public async Task<ActionResult<OfflineBundleDto>> OfflineBundle(int id, [FromQuery] DateTime? since,
+        [FromQuery] bool photos = false)
     {
+        // Taken before reading, so a change made while reading is picked up by the next refresh.
+        var generatedAt = DateTime.UtcNow;
+        since = since?.ToUniversalTime();
         var e = await _db.Events.Include(x => x.Sessions).FirstOrDefaultAsync(x => x.Id == id);
         if (e is null) return NotFound();
 
-        var regs = await _db.Registrations.Include(r => r.User)
-            .Where(r => r.EventId == id).ToListAsync();
+        var etag = $"\"{await OfflineVersionAsync(e)}-{(photos ? "p" : "v")}\"";
+        Response.Headers.ETag = etag;
+        if (Request.Headers.IfNoneMatch.ToString() == etag) return StatusCode(StatusCodes.Status304NotModified);
 
-        var members = regs
-            .Where(r => r.User != null)
-            .Select(r => r.User!)
-            .DistinctBy(u => u.Id)
-            .Select(u => new OfflineMemberDto(
-                u.Id, u.FullName, u.Level, u.SenateNo, u.Organization, u.PhotoUrl,
-                ParseFace(u.FaceDescriptor)))
+        var regs = await _db.Registrations
+            .Where(r => r.EventId == id && (since == null || r.UpdatedAt > since
+                || (r.User != null && r.User.UpdatedAt > since)))
+            .Select(r => new
+            {
+                r.Token, r.UserId, r.GuestFullName, r.SessionId, Confirmed = r.ConfirmedAt != null, r.CheckedInAt,
+                r.DisplayPhotoChangedAt,
+                GuestPhoto = photos ? r.GuestPhoto : null,
+                HasGuestPhoto = r.GuestPhoto != null,
+                Member = r.User == null ? null : new
+                {
+                    r.User.Id, r.User.FullName, r.User.Level, r.User.SenateNo, r.User.Organization,
+                    PhotoUrl = photos ? r.User.PhotoUrl : null, HasPhoto = r.User.PhotoUrl != null,
+                    r.User.DisplayPhotoChangedAt,
+                },
+            })
+            .ToListAsync();
+
+        var members = regs.Where(r => r.Member != null).Select(r => r.Member!).DistinctBy(m => m.Id)
+            .Select(m => new OfflineMemberDto(m.Id, m.FullName, m.Level, m.SenateNo, m.Organization, m.PhotoUrl,
+                m.HasPhoto ? PhotoVersion(m.DisplayPhotoChangedAt) : null))
             .ToList();
 
         var registrations = regs.Select(r => new OfflineRegDto(
             r.Token.ToString(), r.UserId,
             r.UserId == null ? r.GuestFullName : null,
-            r.SessionId, r.ConfirmedAt != null, r.CheckedInAt,
-            r.UserId == null ? ParseFace(r.FaceDescriptor) : null, r.DisplayPhoto)).ToList();
+            r.SessionId, r.Confirmed, r.CheckedInAt, r.GuestPhoto,
+            r.UserId == null && r.HasGuestPhoto ? PhotoVersion(r.DisplayPhotoChangedAt) : null)).ToList();
 
         var sessions = e.Sessions.OrderBy(s => s.StartsAt)
             .Select(s => new OfflineSessionDto(s.Id, s.Title, s.StartsAt, s.EndsAt, s.Venue, s.Capacity))
             .ToList();
 
         var ev = new OfflineEventDto(e.Id, e.Title, e.PublicSlug, e.WelcomeMessage, e.StartsAt,
-            e.EndsAt, e.Venue, e.Status, e.IsPublicLinkEnabled, e.BannerImage, e.VerifyOnly);
+            e.EndsAt, e.Venue, e.Status, e.IsPublicLinkEnabled, photos ? e.BannerImage : null, e.VerifyOnly);
 
+        var tokens = since is null ? null
+            : (await _db.Registrations.Where(r => r.EventId == id).Select(r => r.Token).ToListAsync())
+                .Select(t => t.ToString()).ToList();
+
+        // Faces: the ArcFace templates saved with each face (no engine call); confirmed people only.
+        var faces = await FaceTemplates.ForEventAsync(_db, id, confirmedOnly: true, since, HttpContext.RequestAborted);
         return Ok(new OfflineBundleDto(ev, sessions, members, registrations,
-            FormJson.ReadSchema(e.FormSchema), DateTime.UtcNow));
+            FormJson.ReadSchema(e.FormSchema), generatedAt, FaceTemplates.ToOffline(faces), since, tokens,
+            e.BannerImage is null ? null : PhotoVersion(e.UpdatedAt)));
     }
 
-    // Guest-registration faces for the event (token-based), for facial-recognition check-in of
-    // guests. Account members are matched separately against the user master (→ userId).
-    [HttpGet("{id:int}/guest-face-descriptors"), Authorize(Policy = Permissions.ConfirmRegistrationsPolicy)]
-    public async Task<ActionResult<IEnumerable<RegistrationFaceDto>>> GuestFaceDescriptors(int id)
-    {
-        var rows = await _db.Registrations
-            .Where(r => r.EventId == id && r.UserId == null && r.FaceDescriptor != null)
-            .Select(r => new { r.Token, r.GuestFullName, r.FaceDescriptor })
-            .ToListAsync();
+    private static string PhotoVersion(DateTime changedAt) => changedAt.Ticks.ToString("x");
 
-        var list = new List<RegistrationFaceDto>();
-        foreach (var r in rows)
-        {
-            var d = ParseFace(r.FaceDescriptor);
-            if (d is not null) list.Add(new RegistrationFaceDto(r.Token.ToString(), r.GuestFullName ?? "Guest", d));
-        }
-        return Ok(list);
+    // The event's data version: any change to the event, its sessions, a registration or a
+    // registered member changes it (a removed registration changes the count).
+    private async Task<string> OfflineVersionAsync(Event e)
+    {
+        var regs = await _db.Registrations.Where(r => r.EventId == e.Id)
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Count = g.Count(),
+                Reg = g.Max(r => r.UpdatedAt),
+                User = g.Max(r => r.User != null ? (DateTime?)r.User.UpdatedAt : null),
+            })
+            .FirstOrDefaultAsync();
+        var sessions = string.Join("|", e.Sessions.OrderBy(s => s.Id)
+            .Select(s => $"{s.Id},{s.Title},{s.StartsAt:O},{s.EndsAt:O},{s.Venue},{s.Capacity}"));
+        // Refresh older local galleries once to drop people without a stored face capture.
+        var raw = $"capture-only-{e.UpdatedAt.Ticks}-{regs?.Count}-{regs?.Reg.Ticks}-{regs?.User?.Ticks}-{sessions}";
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw)))[..16];
     }
 
-    private static float[]? ParseFace(string? json)
+    /// <summary>
+    /// Photos for the local bundle by key: "u{userId}" (member display photo), "g{token}" (guest
+    /// display photo), "banner". Only people registered for this event. Unknown keys are left out.
+    /// </summary>
+    [HttpGet("{id:int}/offline-photos"), Authorize(Policy = Permissions.ConfirmRegistrationsPolicy)]
+    public async Task<ActionResult<Dictionary<string, string>>> OfflinePhotos(int id, [FromQuery] string[] keys)
     {
-        if (string.IsNullOrEmpty(json)) return null;
-        try
-        {
-            var d = System.Text.Json.JsonSerializer.Deserialize<float[]>(json);
-            return d is { Length: 128 } ? d : null;
-        }
-        catch { return null; }
+        if (keys.Length > 100) return BadRequest(new { message = "At most 100 photos per request." });
+        var userIds = keys.Where(k => k.StartsWith('u')).Select(k => int.TryParse(k[1..], out var v) ? v : 0)
+            .Where(v => v > 0).ToList();
+        var tokens = keys.Where(k => k.StartsWith('g')).Select(k => Guid.TryParse(k[1..], out var g) ? g : Guid.Empty)
+            .Where(g => g != Guid.Empty).ToList();
+        var result = new Dictionary<string, string>();
+        if (userIds.Count > 0)
+            foreach (var u in await _db.Registrations
+                         .Where(r => r.EventId == id && r.UserId != null && userIds.Contains(r.UserId.Value)
+                             && r.User!.PhotoUrl != null)
+                         .Select(r => new { r.User!.Id, r.User.PhotoUrl }).Distinct().ToListAsync())
+                result[$"u{u.Id}"] = u.PhotoUrl!;
+        if (tokens.Count > 0)
+            foreach (var g in await _db.Registrations
+                         .Where(r => r.EventId == id && r.UserId == null && tokens.Contains(r.Token) && r.GuestPhoto != null)
+                         .Select(r => new { r.Token, r.GuestPhoto }).ToListAsync())
+                result[$"g{g.Token}"] = g.GuestPhoto!;
+        if (keys.Contains("banner")
+            && await _db.Events.Where(x => x.Id == id).Select(x => x.BannerImage).FirstOrDefaultAsync() is { } banner)
+            result["banner"] = banner;
+        return Ok(result);
     }
 
     // ---- Participants: browse all published events (with full info + banner) ----

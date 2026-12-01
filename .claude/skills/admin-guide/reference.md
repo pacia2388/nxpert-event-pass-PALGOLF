@@ -220,8 +220,21 @@ checked-in counts, venue and/or **Online meeting link**, and the public link wit
   to email** ticked, a number Viber refuses, or reports later as undeliverable, gets the email.
 - **Edit**, **Close / Reopen** (stop or resume new registrations), **Delete** (permanent —
   removes the event and all its registrations).
-- **Offline bundle** — downloads the event's data file for offline check-in (see *Offline
-  check-in*).
+- **Download event bundle ▾** (Admins and **Can confirm registrations**) — saves what the
+  scanner and the TV need when the internet is down or slow into **this browser**: the event data
+  (registrations, people, photos, face data) and the face engine (about 180 MB the first time;
+  later only the event data is updated). A progress dialog shows each step. You rarely need to
+  press it: opening the event page or the scanner refreshes the event data silently, and on a PC
+  without the face engine (or with an older version) starts its download in the progress dialog
+  — **Cancel** it to import a prepared `.nxface` file from a USB stick instead. Its **▾** menu
+  downloads either part as a file for another PC: **Download event data** (`.nxdata` — contains
+  attendees' face data: keep the file safe and delete it after the event) or **Download face
+  engine model** (`.nxface`). Do this on the PC that will run the scanner / TV, in the same
+  browser. See *Offline check-in*.
+  The same **▾** menu also has **Import bundle** (event data from a `.nxdata` file, or an older
+  local bundle `.json`) and **Import face engine model** (`.nxface`). For a venue PC whose
+  internet is too slow for the download: save both files at the office, carry them by USB, and
+  import them here or with the scanner's **Import bundle ▾** button, in either order.
 
 ### Tab: Invite
 
@@ -506,6 +519,7 @@ dates). Allow camera access when asked.
 | 🟠 **Not confirmed** | Registration not confirmed yet — confirm it first |
 | 🟠 **Not registered** | Face recognised, but the person isn't registered for this event |
 | 🔴 **Face not registered** | (Face mode) the face matches no one |
+| 🟠 **Not in this PC's data — check at the desk** | Offline / slow: the pass or face isn't in (or isn't confirmed in) the event data saved on this PC, which may be older than the registration |
 | 🟠 **Not open yet** / ⚫ **Event ended** | Outside the check-in dates |
 
 Each message clears by itself after a few seconds and the scanner is ready again. Holding the
@@ -513,6 +527,14 @@ same pass or face in front of the camera shows its message again after a short p
 1 second after an error, 4 seconds after a successful check-in) — it never repeats instantly.
 
 ### Face check-in tips
+
+**Face** and **Auto** need the **event bundle** saved in this browser first (**Download event
+bundle** on the event page, or **Import bundle**); until then they are greyed out with a link to
+the event page, and QR scanning works as usual. The label next to the camera says where faces are
+recognized: **Face match: server** (the face engine, while the server answers quickly), **Face
+match: this device** (the saved data, while offline, slow or the engine is down — "(slow
+connection)" when slow), or **Face check-in off**. The status bar shows how many people have face
+data and when the event data was saved.
 
 To avoid false matches the scanner only accepts a face that is **clear, close enough and facing
 the camera**, and only after the **same person is recognised on several frames in a row**
@@ -536,20 +558,40 @@ the choice is remembered on that device. **Fullscreen** hides the attendee list 
 - The TV takes the webcam when opened and gives it back on **Exit**. Keep the TV tab in front:
   browsers slow down hidden tabs.
 - Run **one TV at a time** per engine: it follows one camera and one event's faces.
+- The wifi icon at the left of the top buttons shows the connection to the server (checked every
+  5 seconds): green = **Online**, amber = **Slow connection** (the server is taking over about 1.5
+  seconds to answer), red = **Offline** or **Server not reachable** (internet up, server down).
+  Hover over it for the words. A face engine problem shows as its own message under the buttons.
 - Hover over the camera preview to see how fast the face engine is answering. Slower answers
   mean a longer wait, not less accurate matches; **Steady** mode stays reliable on slow links.
 - Check-ins still follow the normal rules: only confirmed passes, only during the event.
+- The TV has no download button: it uses the event bundle saved in the same browser from the
+  event page. Without it, **Face** and **Auto** are greyed out and a link points to the event page;
+  QR works. The age of the saved data shows under the camera status.
+- When the connection is **slow**, **offline**, or the face engine doesn't answer, the TV keeps
+  going on this PC: it reads QR passes and recognizes faces itself from the saved data, uploads
+  no video, and shows **✓ Checked in (will sync)**; check-ins upload when the connection is back.
 
 ### Offline check-in
 
 The scanner keeps working without internet:
 
-- The bar above the camera shows **Online**, or **Offline — check-ins are saved on this device**,
-  and how many are **queued**.
-- Check-ins made offline are uploaded automatically when the connection returns (or tap **Sync
-  now**).
-- For a device that can't connect at all, download the **Offline bundle** from the event page
-  and load it on the scanner with **Import bundle**.
+- Sign in and open the scanner / TV while the server answers; after that they ride out internet
+  drops and slow spells (a reload during an outage works too, on the installed app).
+- The bar above the camera shows **Online**, **Slow connection** (the server is taking over about
+  1.5 seconds to answer), or **Offline — check-ins are saved on this device**, and how many are
+  **queued**. While **slow or offline**, and the event bundle is saved in this browser, QR and
+  face check-ins are recorded from the saved data and queued; they upload in the background (or
+  tap **Sync now**). The server has the final say: a check-in it refuses (e.g. already checked in
+  at another door) is reported after the sync. Without a saved bundle, a slow connection just
+  makes check-ins slower.
+- The saved event data refreshes itself while online (after each registration or confirmation,
+  on opening the page, after a reconnect, and every 15 minutes), fetching only what changed.
+  Someone registered or confirmed after the last refresh gets **"Not in this PC's data —
+  check at the desk"** while offline, never a wrong refusal.
+- For a venue PC whose internet is too slow for the download, use the event page's **Download
+  event bundle ▾** menu at the office and **Import bundle ▾** at the venue (see the event page's
+  header buttons).
 
 > **Camera requirement:** browsers only allow the camera over **HTTPS** (or `localhost`). If you
 > see *"Could not open the camera,"* the page must be served over `https://`.

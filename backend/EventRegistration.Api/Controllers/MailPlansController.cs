@@ -23,6 +23,8 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
     private const int MaxGroups = 50;
     private const int MaxBodyText = 4000;
     private const int MaxMobileText = 1000;
+    private sealed record RecipientCounts(int Email, int Viber);
+
     private static readonly TimeSpan PhOffset = TimeSpan.FromHours(8);
 
     // The JSON payload of a multipart create/update request.
@@ -74,7 +76,8 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
                     NextAttemptAt = s.NextAttemptAt,
                 }).ToList(),
             }).ToListAsync();
-        return Ok(plans.Select(p => PlanDto(p, withBodies: false)));
+        var counts = await SentRecipientCountsAsync(db.MailPlanSends);
+        return Ok(plans.Select(p => PlanDto(p, withBodies: false, counts: counts)));
     }
 
     // One plan with every day's full message, for editing.
@@ -89,7 +92,8 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
             var message = await outgoing.LoadAsync(send.EmailFile);
             if (message is not null) attachments[send.Id] = MailAttachments.Summaries(message);
         }
-        return Ok(PlanDto(plan, withBodies: true, attachments));
+        var counts = await SentRecipientCountsAsync(db.MailPlanSends.Where(s => s.PlanId == id));
+        return Ok(PlanDto(plan, withBodies: true, attachments, counts));
     }
 
     // Expands a *@domain entry to the active users of that domain, for the receiver field's chips.
@@ -106,6 +110,22 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
     {
         var body = await db.MailPlanSends.AsNoTracking().Where(s => s.Id == sendId).Select(s => s.BodyHtml).SingleOrDefaultAsync();
         return body is null ? NotFound() : Ok(new { bodyHtml = body });
+    }
+
+    [HttpGet("sends/{sendId:int}/recipients/{channel}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Recipients(int sendId, string channel, CancellationToken ct)
+    {
+        if (channel is not ("email" or "viber"))
+            return BadRequest();
+        if (!await db.MailPlanSends.AnyAsync(s => s.Id == sendId, ct))
+            return NotFound();
+
+        var deliveries = db.MailPlanDeliveries.AsNoTracking().Where(d => d.SendId == sendId);
+        var recipients = channel == "email"
+            ? deliveries.Where(d => d.EmailSentAt != null).Select(d => d.Email)
+            : deliveries.Where(d => d.ViberSentAt != null && d.Phone != null).Select(d => d.Phone!);
+        return Ok(await recipients.OrderBy(value => value).ToListAsync(ct));
     }
 
     // Event names and receiver lists for the plan form.
@@ -217,7 +237,8 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
             return Conflict(new { message = "A day of this plan started sending or was changed. Reopen the plan before editing." });
         }
         foreach (var f in replaced) outgoing.Delete(f);
-        return Ok(PlanDto(plan, withBodies: false));
+        var counts = await SentRecipientCountsAsync(db.MailPlanSends.Where(s => s.PlanId == id));
+        return Ok(PlanDto(plan, withBodies: false, counts: counts));
     }
 
     [HttpDelete("{id:int}")]
@@ -294,7 +315,8 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
         catch (DbUpdateConcurrencyException) { return Conflict(new { message = "This day started sending. Refresh the planner." }); }
         await dispatcher.DispatchAsync(send.Id, this.UserId());
         var saved = await db.MailPlanSends.AsNoTracking().SingleAsync(s => s.Id == send.Id);
-        return Ok(SendDto(saved, withBody: false));
+        var counts = await SentRecipientCountsAsync(db.MailPlanSends.Where(s => s.Id == send.Id));
+        return Ok(SendDto(saved, withBody: false, counts: counts.GetValueOrDefault(saved.Id)));
     }
 
     // Validates the request and applies it to the plan. Days that have gone out (anything not
@@ -459,8 +481,20 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
         return name.Length is 0 or > 200 || name.Any(char.IsControl) ? null : name;
     }
 
+    private static Task<Dictionary<int, RecipientCounts>> SentRecipientCountsAsync(IQueryable<MailPlanSend> sends) =>
+        sends.Where(s => s.DispatchedAt != null)
+            .Select(s => new
+            {
+                s.Id,
+                Counts = new RecipientCounts(
+                    s.Deliveries.Count(d => d.EmailSentAt != null),
+                    s.Deliveries.Count(d => d.ViberSentAt != null && d.Phone != null)),
+            })
+            .ToDictionaryAsync(s => s.Id, s => s.Counts);
+
     private object PlanDto(MailPlan p, bool withBodies,
-        Dictionary<int, List<MailAttachmentDto>>? attachments = null) => new
+        Dictionary<int, List<MailAttachmentDto>>? attachments = null,
+        Dictionary<int, RecipientCounts>? counts = null) => new
         {
             p.Id,
             p.Kind,
@@ -477,11 +511,12 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
             p.CreatedAt,
             p.UpdatedAt,
             p.Version,
-            sends = p.Sends.OrderBy(s => s.SendAt).Select(s => SendDto(s, withBodies, attachments)),
+            sends = p.Sends.OrderBy(s => s.SendAt)
+                .Select(s => SendDto(s, withBodies, attachments, counts?.GetValueOrDefault(s.Id))),
         };
 
     private static object SendDto(MailPlanSend s, bool withBody,
-        Dictionary<int, List<MailAttachmentDto>>? attachments = null) => new
+        Dictionary<int, List<MailAttachmentDto>>? attachments = null, RecipientCounts? counts = null) => new
         {
             s.Id,
             s.SendAt,
@@ -493,6 +528,8 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
             s.Status,
             s.SentAt,
             s.RecipientCount,
+            emailSentCount = counts?.Email ?? 0,
+            viberSentCount = counts?.Viber ?? 0,
             s.LastError,
             s.Attempts,
             s.NextAttemptAt,

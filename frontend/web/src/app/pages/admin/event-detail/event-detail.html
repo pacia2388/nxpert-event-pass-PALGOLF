@@ -82,6 +82,8 @@
             >
               <mat-icon>campaign</mat-icon> Viber blast
             </button>
+            <!-- Check-in when the internet is down or slow: saved in this browser for the scanner / TV. -->
+            <app-bundle-buttons [eventId]="e.id" [download]="true" />
           }
           @if (auth.isAdmin()) {
             <a mat-stroked-button [routerLink]="['/admin/events', e.id, 'edit']">
@@ -90,15 +92,6 @@
             <button mat-stroked-button (click)="toggleClosed()">
               <mat-icon>{{ e.status === 'Closed' ? 'lock_open' : 'lock' }}</mat-icon>
               {{ e.status === 'Closed' ? 'Reopen' : 'Close' }}
-            </button>
-            <button
-              mat-stroked-button
-              (click)="downloadOfflineBundle()"
-              [disabled]="downloadingBundle()"
-              matTooltip="Download this event's data for offline check-in on a device that can't connect at the venue"
-            >
-              <mat-icon>{{ downloadingBundle() ? 'hourglass_top' : 'cloud_download' }}</mat-icon>
-              Offline bundle
             </button>
             <button mat-stroked-button color="warn" class="ed-delete" (click)="deleteEvent()">
               <mat-icon>delete</mat-icon> Delete

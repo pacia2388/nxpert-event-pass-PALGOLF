@@ -1,3 +1,4 @@
+import { Router } from '@angular/router';
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import {
   HubConnection,
@@ -34,6 +35,7 @@ const MAX_KEEP = 50;
  */
 @Injectable({ providedIn: 'root' })
 export class RealtimeService {
+  private router = inject(Router);
   private auth = inject(AuthService);
   private toast = inject(ToastService);
 
@@ -181,7 +183,13 @@ export class RealtimeService {
       read: false,
       link: `/admin/events/${n.eventId}`,
     });
-    this.toast.info(body);
+    // Keep the bell entry for every registration. Interrupt only the visible event page.
+    let route = this.router.routerState.snapshot.root;
+    while (route.firstChild) route = route.firstChild;
+    const page = route.routeConfig?.path;
+    if (!document.hidden && (page === 'admin/events/:id' || page === 'scanner/:eventId' || page === 'scanner/:eventId/tv')
+      && Number(route.paramMap.get('eventId') ?? route.paramMap.get('id')) === n.eventId)
+      this.toast.info(body);
   }
 
   private onApproved(n: RegistrationApprovedNotice): void {

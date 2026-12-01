@@ -7,6 +7,49 @@ public class AppDbContext : DbContext
 {
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        StampChanges();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken ct = default)
+    {
+        StampChanges();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, ct);
+    }
+
+    // The face data is computed from the stored camera capture, so
+    // a new photo or a removed face clears it until it's worked out again. UpdatedAt / FaceChangedAt
+    // let the check-in pages and the face engine fetch only what changed.
+    private void StampChanges()
+    {
+        var now = DateTime.UtcNow;
+        foreach (var e in ChangeTracker.Entries<User>().Where(e => e.State is EntityState.Added or EntityState.Modified))
+        {
+            var displayPhotoChanged = e.State == EntityState.Added || e.Property(x => x.PhotoUrl).IsModified;
+            if (displayPhotoChanged) e.Entity.DisplayPhotoChangedAt = now;
+            var photo = e.State == EntityState.Added || e.Property(x => x.FacePhoto).IsModified;
+            if (photo && e.State == EntityState.Modified && !e.Property(x => x.FaceEmbedding).IsModified)
+                e.Entity.FaceEmbedding = null;
+            if (photo || e.Property(x => x.FaceEmbedding).IsModified) e.Entity.FaceChangedAt = now;
+            e.Entity.UpdatedAt = now;
+        }
+        foreach (var e in ChangeTracker.Entries<Registration>().Where(e => e.State is EntityState.Added or EntityState.Modified))
+        {
+            var displayPhotoChanged = e.State == EntityState.Added || e.Property(x => x.GuestPhoto).IsModified;
+            if (displayPhotoChanged) e.Entity.DisplayPhotoChangedAt = now;
+            var photo = e.State == EntityState.Added || e.Property(x => x.FacePhoto).IsModified;
+            if (photo && e.State == EntityState.Modified && !e.Property(x => x.FaceEmbedding).IsModified)
+                e.Entity.FaceEmbedding = null;
+            if (photo || e.Property(x => x.FaceEmbedding).IsModified || e.Property(x => x.ConfirmedAt).IsModified)
+                e.Entity.FaceChangedAt = now;
+            e.Entity.UpdatedAt = now;
+        }
+        foreach (var e in ChangeTracker.Entries<Event>().Where(e => e.State is EntityState.Added or EntityState.Modified))
+            e.Entity.UpdatedAt = now;
+    }
+
     public DbSet<User> Users => Set<User>();
     public DbSet<Event> Events => Set<Event>();
     public DbSet<Invitation> Invitations => Set<Invitation>();

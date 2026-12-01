@@ -20,6 +20,7 @@ import { ToastService } from '../../core/toast.service';
 import { RealtimeService } from '../../core/realtime.service';
 import { RichTextViewComponent } from '../../shared/rich-text/rich-text-view';
 import { MailPlanDialogComponent, MailPlanDialogData } from './mail-plan-dialog';
+import { MailRecipientsDialogComponent, MailRecipientsDialogData } from './mail-recipients-dialog';
 import {
   MailPlan,
   PlanSend,
@@ -339,6 +340,13 @@ export class MailPlannerComponent {
 
   mailBody(mail: ReceivedMail): () => Observable<{ bodyHtml: string }> {
     return () => this.api.mailInboxBody(mail.id);
+  }
+
+  openRecipients(send: PlanSend, channel: MailRecipientsDialogData['channel']): void {
+    this.dialog.open<MailRecipientsDialogComponent, MailRecipientsDialogData>(
+      MailRecipientsDialogComponent,
+      { width: '460px', data: { sendId: send.id, subject: send.subject, channel } },
+    );
   }
 
   // ---- Send plan actions ----

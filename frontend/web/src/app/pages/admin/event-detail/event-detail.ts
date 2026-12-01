@@ -1,6 +1,7 @@
+import { FaceDataNotices } from '../../../core/face-data-notices';
 import { Component, DestroyRef, OnInit, inject, signal, computed } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, from, map, mergeMap, of, toArray } from 'rxjs';
+import { catchError, debounceTime, filter, from, map, merge, mergeMap, of, toArray } from 'rxjs';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -38,12 +39,15 @@ import {
 import { ImageViewerDialogComponent } from '../../../shared/image-viewer/image-viewer-dialog';
 import { KitClaimDialogComponent, KitClaimResult } from '../../../shared/kit-claim-dialog';
 import { ViberBroadcastDialogComponent } from '../../../shared/viber-broadcast-dialog';
+import { BundleButtonsComponent } from '../../../shared/bundle-buttons';
+import { OfflineService } from '../../../core/offline.service';
 import { InvitationComposerComponent } from '../../../shared/invitation-composer/invitation-composer';
 import { ScheduleComponent } from '../../../shared/schedule';
 
 @Component({
   selector: 'app-event-detail',
   imports: [
+    BundleButtonsComponent,
     ScheduleComponent,
     DatePipe,
     DecimalPipe,
@@ -79,6 +83,8 @@ export class EventDetailComponent implements OnInit {
   private dialog = inject(MatDialog);
   private realtime = inject(RealtimeService);
   private destroyRef = inject(DestroyRef);
+  private faceNotices = inject(FaceDataNotices);
+  private offline = inject(OfflineService);
 
   // Open an uploaded image-field answer in a full-size viewer dialog.
   viewImage(src: string, fieldLabel: string, attendeeName: string): void {
@@ -358,6 +364,18 @@ export class EventDetailComponent implements OnInit {
   ngOnInit(): void {
     this.id = +(this.route.snapshot.paramMap.get('id') ?? 0);
     this.reload();
+    this.faceNotices.watch(this.route, this.destroyRef);
+    const activeId = () => Number(this.route.snapshot.paramMap.get('id'));
+    this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      void this.offline.refreshBundle(activeId());
+    });
+    merge(this.realtime.faceGalleryChanged$, this.realtime.attendeesChanged$).pipe(
+      filter(n => n.eventId === activeId()),
+      debounceTime(300),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(n => {
+      if (n.eventId === activeId()) void this.offline.refreshBundle(n.eventId);
+    });
     // Live updates: registrations, confirmations, check-ins (incl. scanner), kit/meal claims and
     // cancellations arrive over the SignalR hub with their full rows, so the Attendance list is
     // patched in place instead of re-fetched — also when another admin made the change.
@@ -1272,29 +1290,6 @@ export class EventDetailComponent implements OnInit {
   copyLink(): void {
     navigator.clipboard?.writeText(this.publicUrl());
     this.toast.success('Registration link copied.');
-  }
-
-  downloadingBundle = signal(false);
-  // Build + download the event's offline bundle as a JSON file. This can be sideloaded onto a
-  // device that was never online (via the scanner's "Import bundle") to enable offline check-in.
-  downloadOfflineBundle(): void {
-    this.downloadingBundle.set(true);
-    this.api.getOfflineBundle(this.id).subscribe({
-      next: (bundle) => {
-        this.downloadingBundle.set(false);
-        const blob = new Blob([JSON.stringify(bundle)], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `offline-bundle-${bundle.event.publicSlug || this.id}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
-        const kb = Math.round(blob.size / 1024);
-        this.toast.success(
-          `Offline bundle: ${bundle.members.length} members, ${bundle.registrations.length} registrations (~${kb} KB).`,
-        );
-      },
-    });
   }
 
   exportCsv(): void {

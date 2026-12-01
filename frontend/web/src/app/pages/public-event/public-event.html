@@ -459,9 +459,9 @@
                 [disabled]="!faceConsent"
               >
                 <mat-icon>photo_camera</mat-icon>
-                {{ capturedFace() ? 'Retake face' : 'Add my face' }}
+                {{ capturedFacePhoto() ? 'Retake face' : 'Add my face' }}
               </button>
-              @if (capturedFace()) {
+              @if (capturedFacePhoto()) {
                 <span class="face-ok"
                   ><mat-icon class="inline-icon">verified_user</mat-icon> Face added</span
                 >

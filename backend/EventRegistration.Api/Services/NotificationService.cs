@@ -62,12 +62,12 @@ public class NotificationService
     // Tell open door TVs (admins only) that an event's face gallery changed — someone registered,
     // a registration was removed, or a registrant's photo changed — so they re-sync the face
     // engine right away instead of waiting for their periodic reload.
-    public async Task FaceGalleryChangedAsync(int eventId)
+    public async Task FaceGalleryChangedAsync(int eventId, int newFaces = 0)
     {
         try
         {
             await _hub.Clients.Group(NotificationHub.AdminGroup).SendAsync(
-                "faceGalleryChanged", new FaceGalleryChangedNotice(eventId));
+                "faceGalleryChanged", new FaceGalleryChangedNotice(eventId, newFaces));
         }
         catch (Exception ex)
         {
@@ -118,7 +118,7 @@ public class NotificationService
     }
 
     // A user's photo changed: every event they're registered for has a stale gallery entry.
-    public async Task UserPhotoChangedAsync(int userId)
+    public async Task UserPhotoChangedAsync(int userId, bool newFace = false)
     {
         var eventIds = await _db.Registrations
             .Where(r => r.UserId == userId)
@@ -126,7 +126,7 @@ public class NotificationService
             .Distinct()
             .ToListAsync();
         foreach (var eventId in eventIds)
-            await FaceGalleryChangedAsync(eventId);
+            await FaceGalleryChangedAsync(eventId, newFace ? 1 : 0);
     }
 
     // Notify a specific registrant that their registration was approved.

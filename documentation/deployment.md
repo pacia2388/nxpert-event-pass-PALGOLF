@@ -377,6 +377,7 @@ first admin as agreed for this deployment, then sign in at `https://SERVER/`.
 | `FastAPI_Proxy` rule `url` | App `web.config` | `http://127.0.0.1:8001/{R:1}` |
 | `App:FrontendBaseUrl` | API `appsettings.Production.json` | `https://SERVER` |
 | `FaceEngine:ApiKey` | API `appsettings.Production.json` | key from 1.3 |
+| `FaceEngine:BaseUrl` | API `appsettings.Production.json` | `http://127.0.0.1:8001`, the port in Face Engine `start_service.bat` (`--port`) (checks for duplicate faces at registration; empty or engine down = no face can be registered) |
 | `FRE_BACKEND_API_KEY` | Face Engine `.env.local` | same key |
 | `FRE_BACKEND_BASE_URL` | Face Engine `.env` | `https://SERVER:8000` |
 | `FRE_CORS_ORIGINS` | Face Engine `.env` | `["https://SERVER"]` |
@@ -413,6 +414,15 @@ Both 443 and 8000 face the internet, so all items apply before go-live.
 
 `dotnet publish`, `iisreset` and database drops affect the live deployment: agree a window first.
 
+**ArcFace-only face check-in (2026-12):** the API migration `OfflineChangeTracking` adds
+`UpdatedAt` / `FaceChangedAt` (Users, Registrations) and `UpdatedAt` (Events). The engine now
+loads each event's faces from the API's saved templates and serves its model files with
+SHA-256 versions, so deploy API, App and Face Engine together. The App's `web.config` must map
+`.wasm` (`application/wasm`) and `.mjs` (`text/javascript`) — the shipped one does; add both
+lines to a kept server copy — or the browser fallback can't load. After the deploy, press
+**Download event bundle** on each event page that a check-in PC uses (the old local bundle
+`.json` files still import).
+
 ## Offline Python packages
 
 If the server has no internet, build a wheel bundle on a machine with the same Python (3.13, 64-bit
@@ -437,6 +447,7 @@ Copy `wheels\` next to `requirements.txt` on the server, then:
 | App loads, calls fail with CORS/mixed content | `apiBaseUrl` is `https://SERVER:8000`; API CORS origin is exactly `https://SERVER` |
 | `/face-api/...` returns 404 | ARR *Enable proxy* not ticked; Face Engine service not running |
 | `/face-api/...` returns 502 | `web.config` rule port is not 8001 (a new build resets it to 8100) |
+| "The face check is unavailable right now" when saving a face | `FaceEngine:BaseUrl` empty or Face Engine not running; see the API log for `Face engine embed` |
 | Face check-in never matches anyone | `FRE_BACKEND_API_KEY` ≠ `FaceEngine:ApiKey`, or `FRE_BACKEND_BASE_URL` wrong; see `fastapi.log` |
 | Scanner camera blocked | Site not on HTTPS, or certificate not trusted / name mismatch |
 | Calendar invite times off by 8 hours | Server time zone still UTC (see 0.2 step 10) |

@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpContext } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { API_BASE } from './config';
 import { SKIP_ERROR_TOAST } from './error.interceptor';
@@ -44,7 +44,6 @@ import {
   PublicFeedback,
   PublicFeedbackAnswer,
   EventUpsert,
-  FaceDescriptorDto,
   FeedbackDto,
   ManualCheckInResult,
   OfflineBundle,
@@ -55,7 +54,6 @@ import {
   PublicRegistrationForm,
   RegisterResult,
   RegistrationDto,
-  RegistrationFace,
   RegistrationFormDto,
   SyncCheckInResult,
   TeamDetailDto,
@@ -125,8 +123,34 @@ export class ApiService {
     return this.http.get<EventDto[]>(this.url('/api/events/browse'));
   }
   // ---- Offline ----
-  getOfflineBundle(eventId: number): Observable<OfflineBundle> {
-    return this.http.get<OfflineBundle>(this.url(`/api/events/${eventId}/offline-bundle`));
+  /**
+   * The event's local bundle. since = the saved copy's generatedAt (changes only); etag = the
+   * saved copy's version (unchanged → 304, an error here); photos = photos inline. No error toast:
+   * it runs in the background and a failure keeps the saved copy.
+   */
+  getOfflineBundle(
+    eventId: number,
+    opts: { since?: string | null; etag?: string | null; photos?: boolean } = {},
+  ): Observable<HttpResponse<OfflineBundle>> {
+    let params = new HttpParams();
+    if (opts.since) params = params.set('since', opts.since);
+    if (opts.photos) params = params.set('photos', 'true');
+    const headers = opts.etag ? new HttpHeaders({ 'If-None-Match': opts.etag }) : undefined;
+    return this.http.get<OfflineBundle>(this.url(`/api/events/${eventId}/offline-bundle`), {
+      params,
+      headers,
+      observe: 'response',
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+    });
+  }
+  /** Bundle photos by key ("u{userId}", "g{token}", "banner"); at most 100 per call. */
+  getOfflinePhotos(eventId: number, keys: string[]): Observable<Record<string, string>> {
+    let params = new HttpParams();
+    for (const k of keys) params = params.append('keys', k);
+    return this.http.get<Record<string, string>>(this.url(`/api/events/${eventId}/offline-photos`), {
+      params,
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+    });
   }
   syncCheckIns(items: { token: string; checkedInAt: string }[]): Observable<SyncCheckInResult> {
     return this.http.post<SyncCheckInResult>(this.url('/api/checkin/sync'), { items });
@@ -142,7 +166,6 @@ export class ApiService {
       sessionIds: number[];
       responses: Record<string, string>;
       registeredAt: string;
-      face?: string | null;
       facePhoto?: string | null;
       displayPicture?: string | null;
     }[],
@@ -207,7 +230,6 @@ export class ApiService {
       notificationChannel?: string | null;
       sessionIds?: number[];
       responses?: Record<string, string>;
-      face?: string | null;
       facePhoto?: string | null;
       displayPicture?: string | null;
     },
@@ -450,6 +472,11 @@ export class ApiService {
   }
   mailPlanSendBody(sendId: number): Observable<{ bodyHtml: string }> {
     return this.http.get<{ bodyHtml: string }>(this.url(`/api/mail-plans/sends/${sendId}/body`));
+  }
+  mailPlanSendRecipients(sendId: number, channel: 'email' | 'viber'): Observable<string[]> {
+    return this.http.get<string[]>(
+      this.url(`/api/mail-plans/sends/${sendId}/recipients/${channel}`),
+    );
   }
   deleteMailPlanSend(sendId: number): Observable<{ planDeleted: boolean }> {
     return this.http.delete<{ planDeleted: boolean }>(this.url(`/api/mail-plans/sends/${sendId}`));
@@ -847,17 +874,6 @@ export class ApiService {
   getTeamRegistration(token: string): Observable<TeamRegistrationPrefill> {
     return this.http.get<TeamRegistrationPrefill>(
       this.url(`/api/auth/team-registration/${encodeURIComponent(token)}`),
-    );
-  }
-
-  // Registered face descriptors, for facial-recognition check-in.
-  faceDescriptors(): Observable<FaceDescriptorDto[]> {
-    return this.http.get<FaceDescriptorDto[]>(this.url('/api/users/face-descriptors'));
-  }
-  // Guest-registration faces for an event (token-based), for facial-recognition check-in of guests.
-  eventGuestFaceDescriptors(eventId: number): Observable<RegistrationFace[]> {
-    return this.http.get<RegistrationFace[]>(
-      this.url(`/api/events/${eventId}/guest-face-descriptors`),
     );
   }
 

@@ -1,4 +1,5 @@
-import { ChangeDetectorRef, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectorRef, Component, HostListener, OnInit, inject, signal } from '@angular/core';
+import { ConfirmService } from '../../core/confirm.service';
 import { MobileChannelService } from '../../core/mobile-channel.service';
 import { PhoneCountryService } from '../../core/phone-country.service';
 import { UserFieldsService } from '../../core/user-fields.service';
@@ -62,6 +63,7 @@ export class AccountComponent implements OnInit {
   private toast = inject(ToastService);
   private dialog = inject(MatDialog);
   private cdr = inject(ChangeDetectorRef);
+  private confirm = inject(ConfirmService);
 
   loading = signal(true);
   saving = signal(false);
@@ -98,10 +100,29 @@ export class AccountComponent implements OnInit {
 
   // Facial-registration state (mirrors photo semantics).
   hadFace = false;
-  newFace = signal<string | null>(null);
   newFacePhoto = signal<string | null>(null);
   clearFace = signal(false);
-  faceRegistered = () => !!this.newFace() || (this.hadFace && !this.clearFace());
+  faceRegistered = () => !!this.newFacePhoto() || (this.hadFace && !this.clearFace());
+  // A captured or removed face counts only after Save changes.
+  faceUnsaved = () => !!this.newFacePhoto() || (this.hadFace && this.clearFace());
+
+  // Closing the tab or reloading with an unsaved face asks first.
+  @HostListener('window:beforeunload', ['$event'])
+  onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (this.faceUnsaved()) event.preventDefault();
+  }
+
+  /** Leaving the page in the app with an unsaved face asks first (route canDeactivate). */
+  canLeave(): Promise<boolean> | boolean {
+    if (!this.faceUnsaved()) return true;
+    return this.confirm.confirm({
+      title: 'Face not saved',
+      message: 'Your face capture is not saved yet. Leave without saving it?',
+      confirmText: 'Leave without saving',
+      cancelText: 'Stay',
+      tone: 'warning',
+    });
+  }
 
   // Optional password change
   currentPassword = '';
@@ -196,7 +217,6 @@ export class AccountComponent implements OnInit {
       .afterClosed()
       .subscribe((res: FaceCaptureResult | undefined) => {
         if (!res) return;
-        this.newFace.set(JSON.stringify(res.descriptor));
         this.newFacePhoto.set(res.image);
         this.clearFace.set(false);
         this.cdr.detectChanges();
@@ -204,15 +224,8 @@ export class AccountComponent implements OnInit {
   }
 
   removeFace(): void {
-    this.newFace.set(null);
     this.newFacePhoto.set(null);
     this.clearFace.set(true);
-  }
-
-  private facePayload(): string | null {
-    if (this.newFace()) return this.newFace();
-    if (this.clearFace()) return '';
-    return null;
   }
 
   get valid(): boolean {
@@ -243,7 +256,6 @@ export class AccountComponent implements OnInit {
       currentPassword: this.newPassword ? this.currentPassword : null,
       newPassword: this.newPassword || null,
       notificationChannel: this.notificationChannel,
-      face: this.facePayload(),
       facePhoto: this.clearFace() ? '' : this.newFacePhoto(),
       birthdate: toIsoDate(this.birthdate),
     };
@@ -252,6 +264,10 @@ export class AccountComponent implements OnInit {
       next: (res) => {
         this.auth.applyProfileUpdate(res);
         this.saving.set(false);
+        // The face change is saved now: it no longer counts as unsaved.
+        this.hadFace = this.faceRegistered();
+        this.newFacePhoto.set(null);
+        this.clearFace.set(false);
         this.currentPassword = '';
         this.newPassword = '';
         this.toast.success('Your account has been updated.');

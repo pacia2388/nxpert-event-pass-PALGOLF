@@ -310,6 +310,20 @@
   gap: 4px;
 }
 
+// Which model recognizes faces; amber = this device (less accurate, works offline).
+.face-matcher {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 12px;
+
+  &.device {
+    border-color: rgb(176 96 0 / 60%);
+    color: rgb(176 96 0);
+  }
+}
+
 .attendance-total {
   text-align: left;
 }
@@ -502,6 +516,19 @@
   align-items: center;
   gap: 8px 16px;
   margin: 4px 0 12px;
+}
+
+.local-scan-wait {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  margin-bottom: 12px;
+
+  input {
+    width: 100%;
+    margin-inline: 0;
+    box-sizing: border-box;
+  }
 }
 
 .verify-count {

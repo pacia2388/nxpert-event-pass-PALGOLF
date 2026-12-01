@@ -1,7 +1,23 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { FaceDataNotices } from './face-data-notices';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from './api.service';
+import { classifySpeed, ConnectionSpeed, SAMPLES } from './connection-speed';
+import { OfflineFaceService } from './offline-face.service';
 import { CheckInResult, OfflineBundle, QueuedCheckIn, QueuedRegistration } from './models';
+import {
+  applyPhotos,
+  EventDataFile,
+  fileStamp,
+  mergeBundle,
+  missingPhotoKeys,
+  parseEventDataFile,
+} from './offline-bundle';
+
+type BundleRefreshMode = 'background' | 'sync' | 'full';
+
+const PHOTO_BATCH = 50;
 
 const DB_NAME = 'eventpass-offline';
 const DB_VERSION = 1;
@@ -21,12 +37,37 @@ function startOfDay(iso: string | Date): number {
  */
 @Injectable({ providedIn: 'root' })
 export class OfflineService {
+  private faceNotices = inject(FaceDataNotices);
   private api = inject(ApiService);
+  private offlineFace = inject(OfflineFaceService);
   private dbp?: Promise<IDBDatabase>;
 
   readonly online = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
   readonly pending = signal(0); // queued items waiting to sync
   readonly syncing = signal(false);
+  // How quickly the server answers, from response times the pages report (no extra requests).
+  readonly speed = signal<ConnectionSpeed>('fast');
+  /**
+   * Offline or slow: the check-in pages use the saved bundle (and browser face matching) instead
+   * of the server, when one is saved. Without a saved bundle they keep calling the server.
+   */
+  readonly preferBundle = computed(
+    () => !this.online() || !this.serverReachable() || this.speed() === 'slow',
+  );
+  // One refresh per event at a time; a request meanwhile gets one more pass afterwards.
+  private refreshing = new Map<number, Promise<OfflineBundle | null>>();
+  private refreshAgain = new Set<number>();
+  private speedSamples: number[] = [];
+
+  // False after a server request that got no answer (refused, timed out); true after any answer.
+  readonly serverReachable = signal(true);
+
+  /** Report how long a server request took; a failed or timed-out one passes its timeout. */
+  recordResponseTime(ms: number, failed = false): void {
+    this.serverReachable.set(!failed);
+    this.speedSamples = [...this.speedSamples, ms].slice(-SAMPLES);
+    this.speed.set(classifySpeed(this.speedSamples, this.speed()));
+  }
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -69,7 +110,8 @@ export class OfflineService {
     return new Promise<T>((resolve, reject) => {
       const t = db.transaction(store, mode);
       const req = fn(t.objectStore(store));
-      req.onsuccess = () => resolve(req.result as T);
+      t.oncomplete = () => resolve(req.result as T);
+      t.onabort = () => reject(t.error ?? new Error('Offline storage transaction was aborted.'));
       req.onerror = () => reject(req.error);
     });
   }
@@ -79,7 +121,16 @@ export class OfflineService {
   }
 
   // ---- Bundle ----
+  /** Save a whole bundle (and its face data, when it has some) as this browser's copy. */
   async saveBundle(bundle: OfflineBundle): Promise<void> {
+    // The ArcFace face data is kept with the face recognition files, not in the bundle store.
+    const { faceData, ...rest } = bundle;
+    const change = faceData && await this.offlineFace.mergeTemplates(bundle.event.id, faceData, bundle.generatedAt, true);
+    await this.putBundle(rest);
+    if (change) this.faceNotices.committed(bundle.event.id, change);
+  }
+
+  private async putBundle(bundle: OfflineBundle): Promise<void> {
     await this.tx(STORE_BUNDLES, 'readwrite', (s) => s.put({ eventId: bundle.event.id, bundle }));
   }
 
@@ -92,18 +143,116 @@ export class OfflineService {
     return row?.bundle ?? null;
   }
 
-  /** Fetch the latest bundle from the API (when online) and cache it. Returns the cached copy. */
-  async refreshBundle(eventId: number): Promise<OfflineBundle | null> {
-    if (this.online()) {
-      try {
-        const bundle = await firstValueFrom(this.api.getOfflineBundle(eventId));
-        await this.saveBundle(bundle);
-        return bundle;
-      } catch {
-        /* fall back to whatever is cached */
+  /**
+   * Bring this browser's copy up to date (when online) and return it. Fetches only what changed:
+   * unchanged → one 304; else rows changed since the saved copy, and only new or changed photos.
+   * A failed background refresh keeps the saved copy. Explicit sync and full requests throw for the
+   * event page's download button.
+   */
+  async refreshBundle(eventId: number, mode: BundleRefreshMode = 'background'): Promise<OfflineBundle | null> {
+    const running = this.refreshing.get(eventId);
+    if (running) {
+      if (mode !== 'background') {
+        await running.catch(() => null);
+        return this.refreshBundle(eventId, mode);
       }
+      this.refreshAgain.add(eventId);
+      return running;
     }
-    return this.getBundle(eventId);
+    const run = (async () => {
+      let result: OfflineBundle | null;
+      do {
+        this.refreshAgain.delete(eventId);
+        result = await this.refreshOnce(eventId, mode);
+      } while (this.refreshAgain.has(eventId));
+      return result;
+    })();
+    this.refreshing.set(eventId, run);
+    try {
+      return await run;
+    } finally {
+      this.refreshing.delete(eventId);
+    }
+  }
+
+  private async refreshOnce(eventId: number, mode: BundleRefreshMode): Promise<OfflineBundle | null> {
+    const saved = await this.getBundle(eventId).catch(() => null);
+    if (!this.online()) {
+      if (mode !== 'background') throw new Error('Connect to the server to download.');
+      return saved;
+    }
+    try {
+      const canUseDelta = saved && mode !== 'full' && await this.offlineFace.hasTemplatesFor(eventId, saved.generatedAt);
+      const current = canUseDelta ? saved : null;
+      let res;
+      try {
+        res = await firstValueFrom(
+          this.api.getOfflineBundle(eventId, { since: current?.generatedAt, etag: current?.etag, photos: mode === 'full' }),
+        );
+      } catch (err) {
+        if (err instanceof HttpErrorResponse && err.status === 304 && saved) return saved;
+        throw err;
+      }
+      const answer = res.body!;
+      const merged = mergeBundle(saved, answer);
+      merged.etag = res.headers.get('ETag');
+      const keys = missingPhotoKeys(merged);
+      for (let i = 0; i < keys.length; i += PHOTO_BATCH)
+        applyPhotos(
+          merged,
+          await firstValueFrom(this.api.getOfflinePhotos(eventId, keys.slice(i, i + PHOTO_BATCH))),
+        );
+      const change = answer.faceData && await this.offlineFace.mergeTemplates(
+          eventId,
+          answer.faceData,
+          answer.generatedAt,
+          !answer.since || !saved,
+        );
+      await this.putBundle(merged);
+      if (change) this.faceNotices.committed(eventId, change);
+      return merged;
+    } catch (err) {
+      if (mode !== 'background') throw err;
+      return saved;
+    }
+  }
+
+  // ---- Event data file (.nxdata) ----
+
+  /** This browser's copy of the event data as a file, with its face data; null when none is saved. */
+  async exportEventData(
+    eventId: number,
+  ): Promise<{ blob: Blob; name: string; bundle: OfflineBundle } | null> {
+    const bundle = await this.getBundle(eventId);
+    if (!bundle) return null;
+    const t = await this.offlineFace.savedTemplates(eventId);
+    const faceData = t
+      ? {
+          embeddingModel: t.embeddingModel,
+          matchThreshold: t.matchThreshold,
+          topK: t.topK,
+          people: t.people,
+        }
+      : null;
+    const rest = { ...bundle, etag: null };
+    const file: EventDataFile = { format: 'nxdata', version: 1, bundle: { ...rest, faceData } };
+    return {
+      blob: new Blob([JSON.stringify(file)], { type: 'application/json' }),
+      name: `event-${eventId}-data-${fileStamp()}.nxdata`,
+      bundle: { ...bundle, faceData },
+    };
+  }
+
+  /**
+   * Import an event data file (.nxdata, or an older local bundle .json) as this browser's copy.
+   * Throws an Error with a message to show (wrong event, not a bundle); nothing saved changes then.
+   */
+  async importEventData(file: File, eventId: number): Promise<OfflineBundle> {
+    const bundle = parseEventDataFile(await file.text(), eventId);
+    // No etag: the next online refresh fetches the changes since the file was made.
+    if (!bundle.faceData) await this.offlineFace.clearTemplates(eventId);
+    await this.saveBundle({ ...bundle, etag: null });
+    return bundle;
   }
 
   // ---- Queues ----
@@ -122,6 +271,23 @@ export class OfflineService {
   private async enqueueCheckIn(item: QueuedCheckIn): Promise<void> {
     await this.tx(STORE_CHECKINS, 'readwrite', (s) => s.add(item));
     await this.refreshPending();
+    // A slow connection still syncs in the background, without making the scan wait.
+    if (this.online()) void this.syncAll();
+  }
+
+  /** The copy may predate this person (registered or confirmed later): send them to the desk. */
+  private staleHint(bundle: OfflineBundle): string {
+    const at = new Date(bundle.generatedAt).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return `Not in this PC's data (downloaded ${at}) — check at the desk.`;
+  }
+
+  /** The hint for an unknown face while the page runs on the saved bundle. */
+  async staleHintFor(eventId: number): Promise<string | null> {
+    const b = await this.getBundle(eventId).catch(() => null);
+    return b ? this.staleHint(b) : null;
   }
 
   async queueRegistration(item: QueuedRegistration): Promise<void> {
@@ -202,7 +368,7 @@ export class OfflineService {
     let token = rawToken.trim();
     if (token.toUpperCase().startsWith('REG:')) token = token.slice(4);
     const reg = bundle.registrations.find((r) => r.token.toLowerCase() === token.toLowerCase());
-    if (!reg) return none('invalid');
+    if (!reg) return none('invalid', this.staleHint(bundle));
 
     const member = reg.userId != null ? bundle.members.find((m) => m.userId === reg.userId) : null;
     const name = member?.fullName ?? reg.guestName ?? 'Guest';
@@ -234,8 +400,8 @@ export class OfflineService {
         `This pass is for ${w.title ?? 'the main event'}, not the selected sub-event.`,
       );
     if (reg.checkedInAt) return base('already', reg.checkedInAt);
-    if (!reg.confirmed)
-      return base('unconfirmed', null, "This registration hasn't been confirmed yet.");
+    // Possibly confirmed after this copy was made; nothing is queued.
+    if (!reg.confirmed) return base('unconfirmed', null, this.staleHint(bundle));
     // Verify only: report the confirmed pass without recording or queuing a check-in.
     if (opts.verify || bundle.event.verifyOnly) return base('verified', null);
 
@@ -252,17 +418,18 @@ export class OfflineService {
     // Record it: mutate the cached bundle + queue for sync.
     const now = new Date().toISOString();
     reg.checkedInAt = now;
-    await this.saveBundle(bundle);
+    await this.putBundle(bundle);
     await this.enqueueCheckIn({ eventId, token: reg.token, checkedInAt: now });
     return base('valid', now);
   }
 
   // ---- Sync ----
-  async syncAll(): Promise<{ checkins: number; regs: number } | null> {
+  async syncAll(): Promise<{ checkins: number; regs: number; refused: number } | null> {
     if (!this.online() || this.syncing()) return null;
     this.syncing.set(true);
     let checkins = 0;
     let regs = 0;
+    let refused = 0;
     try {
       const queuedC = await this.getAll<QueuedCheckIn & { id: number }>(STORE_CHECKINS);
       if (queuedC.length > 0) {
@@ -272,6 +439,8 @@ export class OfflineService {
           ),
         );
         checkins = res.applied;
+        // The server has the final say: e.g. already checked in at another door.
+        refused = res.alreadyChecked + res.notFound;
         // Applied or already-recorded are done; drop them all (notFound also dropped to avoid loops).
         for (const c of queuedC) await this.tx(STORE_CHECKINS, 'readwrite', (s) => s.delete(c.id));
       }
@@ -295,7 +464,6 @@ export class OfflineService {
                 sessionIds: i.sessionIds,
                 responses: i.responses,
                 registeredAt: i.registeredAt,
-                face: i.face ?? null,
                 facePhoto: i.facePhoto ?? null,
                 displayPicture: i.displayPicture ?? null,
               })),
@@ -306,7 +474,7 @@ export class OfflineService {
         }
       }
       await this.refreshPending();
-      return { checkins, regs };
+      return { checkins, regs, refused };
     } catch {
       return null; // stay queued; try again later
     } finally {

@@ -116,17 +116,6 @@ export interface TeamMemberAddResult {
 // Where a member's entry pass + notifications are delivered. Viber/Both require a phone number.
 export type NotificationChannel = 'Email' | 'Viber' | 'Both';
 
-export interface FaceDescriptorDto {
-  userId: number;
-  fullName: string;
-  descriptor: number[];
-}
-// A guest registration's face for an event (matched by the scanner, checked in by token).
-export interface RegistrationFace {
-  token: string;
-  name: string;
-  descriptor: number[];
-}
 
 // ---- Realtime notifications (pushed over the SignalR hub) ----
 // Pushed whenever Attendance rows change (registered, confirmed, checked in, kit/meal claimed,
@@ -140,6 +129,7 @@ export interface AttendeesChangedNotice {
 
 export interface FaceGalleryChangedNotice {
   eventId: number;
+  newFaces?: number;
 }
 
 export interface NewRegistrationNotice {
@@ -178,7 +168,7 @@ export interface AppNotification {
   link?: string;
 }
 
-// ---- Offline bundle (mirrors the backend OfflineBundleDto) ----
+// ---- Local bundle (mirrors the backend OfflineBundleDto) ----
 export interface OfflineEvent {
   id: number;
   title: string;
@@ -207,7 +197,7 @@ export interface OfflineMember {
   senateNo: string | null;
   organization: string | null;
   photoUrl: string | null;
-  face: number[] | null;
+  photoVersion?: string | null; // changes with the photo; fetched by key when it does
 }
 export interface OfflineReg {
   token: string;
@@ -216,8 +206,8 @@ export interface OfflineReg {
   sessionId: number | null;
   confirmed: boolean;
   checkedInAt: string | null;
-  face: number[] | null; // guest's face descriptor (account faces are on OfflineMember)
   displayPicture?: string | null; // the guest's display photo (never the face capture)
+  photoVersion?: string | null; // a guest's display photo version
 }
 export interface OfflineBundle {
   event: OfflineEvent;
@@ -226,6 +216,29 @@ export interface OfflineBundle {
   registrations: OfflineReg[];
   formFields: FormFieldDef[];
   generatedAt: string;
+  faceData?: OfflineFaceData | null; // null when nobody has face data yet
+  // A changes-only answer: rows changed since `since`, plus every current registration token.
+  since?: string | null;
+  tokens?: string[] | null;
+  bannerVersion?: string | null;
+  etag?: string | null; // kept with the saved copy, for the next refresh
+}
+
+// ArcFace face data for one event, from the templates saved with each face. personId:
+// "u{userId}" or "g{token}". In a changes-only answer people / notReady are the changed ones and
+// current lists everyone with a face; embeddingModel is null when nothing changed.
+export interface OfflineFaceData {
+  embeddingModel: string | null; // only usable with the same face engine model
+  matchThreshold: number;
+  topK: number;
+  people: { personId: string; name: string; templates: number[][] }[];
+  notReady?: string[];
+  current?: string[];
+}
+
+// The face data as kept on this PC, so faces can be recognized when the engine is out of reach.
+export interface OfflineFaceTemplates extends OfflineFaceData {
+  downloadedAt: string;
 }
 
 export interface SyncCheckInResult {
@@ -252,7 +265,6 @@ export interface QueuedRegistration {
   sessionIds: number[];
   responses: Record<string, string>;
   registeredAt: string;
-  face?: string | null; // JSON descriptor captured during offline registration
   facePhoto?: string | null; // face capture data URL captured during offline registration
   displayPicture?: string | null; // profile photo data URL captured during offline registration
 }
@@ -303,7 +315,6 @@ export interface AdminUserUpsert {
   phone?: string | null;
   canConfirmRegistrations: boolean;
   photo?: string | null;
-  face?: string | null; // JSON array of 128 floats; null = unchanged, "" = clear
   facePhoto?: string | null; // the face capture; null = unchanged, "" = clear
   notificationChannel: NotificationChannel;
   birthdate: string | null; // yyyy-MM-dd
@@ -349,7 +360,6 @@ export interface ProfileUpdate {
   currentPassword?: string | null;
   newPassword?: string | null;
   notificationChannel: NotificationChannel;
-  face?: string | null; // JSON array of 128 floats; null = unchanged, "" = clear
   facePhoto?: string | null; // the face capture; null = unchanged, "" = clear
   birthdate: string | null; // yyyy-MM-dd
   department?: string | null;
@@ -859,6 +869,8 @@ export interface MailPlanSendDto {
   status: MailSendStatus;
   sentAt: string | null;
   recipientCount: number;
+  emailSentCount: number;
+  viberSentCount: number;
   lastError: string | null;
   attempts: number;
   nextAttemptAt: string;

@@ -13,6 +13,7 @@ namespace EventRegistration.Api.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly IFaceEngine _faceEngine;
     private readonly JwtService _jwt;
     private readonly EmailService _email;
     private readonly IConfiguration _config;
@@ -21,8 +22,10 @@ public class AuthController : ControllerBase
     private readonly UserFieldCatalog _userFields;
 
     public AuthController(AppDbContext db, JwtService jwt, EmailService email, IConfiguration config,
-        NotificationService notify, PasswordSetupService passwordSetup, UserFieldCatalog userFields)
+        NotificationService notify, PasswordSetupService passwordSetup, UserFieldCatalog userFields,
+        IFaceEngine faceEngine)
     {
+        _faceEngine = faceEngine;
         _db = db;
         _jwt = jwt;
         _email = email;
@@ -191,7 +194,7 @@ public class AuthController : ControllerBase
         return Ok(new ProfileDto(
             u.Id, u.FirstName, u.MiddleInitial, u.LastName, u.SenateNo, u.Level,
             u.Email, u.Organization, u.Phone, u.NotificationChannel, u.PhotoUrl, u.Role,
-            !string.IsNullOrEmpty(u.FaceDescriptor), u.Birthdate,
+            u.FacePhoto != null, u.Birthdate,
             _userFields.DepartmentEnabled ? u.Department : null,
             _userFields.JobRoleEnabled ? u.JobRole : null,
             _userFields.GenderEnabled ? u.Gender : null));
@@ -210,13 +213,15 @@ public class AuthController : ControllerBase
         if (BirthdateRules.Validate(req.Birthdate) is { } birthdateError)
             return BadRequest(new { message = birthdateError });
 
-        var photoError = ValidatePhoto(req.Photo) ?? ValidatePhoto(req.FacePhoto) ?? ValidateFace(req.Face);
+        var photoError = ValidatePhoto(req.Photo) ?? ValidatePhoto(req.FacePhoto);
         if (photoError is not null) return BadRequest(new { message = photoError });
 
-        if (!string.IsNullOrEmpty(req.Face))
+        FaceMatcher.FaceCheck? check = null;
+        if (!string.IsNullOrEmpty(req.FacePhoto))
         {
-            var owner = await FaceMatcher.FindDuplicateOwnerAsync(_db, req.Face, u.Id);
-            if (owner is not null)
+            check = await FaceMatcher.FindDuplicateOwnerAsync(_db, _faceEngine, req.FacePhoto, u.Id, _notify);
+            if (check.Error is not null) return StatusCode(check.Status, new { message = check.Error });
+            if (check.Duplicate is { } owner)
                 return Conflict(new { message = $"This face is already registered to another member ({owner})." });
         }
 
@@ -275,15 +280,15 @@ public class AuthController : ControllerBase
             photoChanged = photo != u.PhotoUrl;
             u.PhotoUrl = photo;
         }
-        if (req.Face is not null) // null = leave unchanged; "" = clear the face registration
-            u.FaceDescriptor = req.Face.Length == 0 ? null : req.Face;
-        // The face capture is stored apart from the display photo; clearing the face removes both.
+        // The face is the captured photo (ArcFace works from it). null = leave unchanged; "" = clear.
         var facePhotoChanged = req.FacePhoto is not null || req.Face == "";
         if (facePhotoChanged)
-            u.FacePhoto = req.Face == "" || req.FacePhoto == "" ? null : req.FacePhoto;
+            u.FacePhoto = string.IsNullOrEmpty(req.FacePhoto) ? null : req.FacePhoto;
+        // The new face's vector, worked out by the check above.
+        if (check?.Embedding is { } embedding) u.FaceEmbedding = embedding;
 
         await _db.SaveChangesAsync();
-        if (photoChanged || facePhotoChanged) await _notify.UserPhotoChangedAsync(u.Id);
+        if (photoChanged || facePhotoChanged) await _notify.UserPhotoChangedAsync(u.Id, check?.Embedding is not null);
         // Return a fresh auth response so the client updates its stored session (name/photo).
         return Ok(AuthFor(u));
     }
@@ -407,23 +412,6 @@ public class AuthController : ControllerBase
         if (!photo.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase))
             return "The photo must be an image.";
         if (photo.Length > 2_000_000) return "The photo is too large (about 1.5 MB max).";
-        return null;
-    }
-
-    // A face descriptor is a JSON array of exactly 128 finite floats.
-    private static string? ValidateFace(string? face)
-    {
-        if (string.IsNullOrEmpty(face)) return null; // null/"" handled by caller (unchanged/clear)
-        try
-        {
-            var arr = System.Text.Json.JsonSerializer.Deserialize<float[]>(face);
-            if (arr is null || arr.Length != 128 || arr.Any(f => float.IsNaN(f) || float.IsInfinity(f)))
-                return "The captured face data is invalid. Please re-capture.";
-        }
-        catch
-        {
-            return "The captured face data is invalid. Please re-capture.";
-        }
         return null;
     }
 

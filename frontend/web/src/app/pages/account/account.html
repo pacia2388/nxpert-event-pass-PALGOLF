@@ -56,7 +56,12 @@
           <div>
             <p class="photo-label" style="margin: 0">
               Face recognition
-              @if (faceRegistered()) {
+              @if (faceUnsaved()) {
+                <span class="face-unsaved" role="status"
+                  ><mat-icon class="inline-icon">warning</mat-icon>
+                  {{ faceRegistered() ? 'Captured — not saved yet' : 'Removed — not saved yet' }}</span
+                >
+              } @else if (faceRegistered()) {
                 <span class="face-ok"
                   ><mat-icon class="inline-icon">verified_user</mat-icon> Registered</span
                 >
@@ -231,6 +236,12 @@
           <app-password-requirements [password]="newPassword" [email]="email" />
         }
 
+        @if (faceUnsaved()) {
+          <p class="face-unsaved-note" role="alert">
+            <mat-icon class="inline-icon">warning</mat-icon>
+            Your face change is not saved yet. Click <strong>Save changes</strong> to keep it.
+          </p>
+        }
         <div class="form-actions">
           <a mat-button routerLink="/my-events">Cancel</a>
           <button

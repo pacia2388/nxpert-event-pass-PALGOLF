@@ -1,5 +1,7 @@
+import hashlib
 from collections.abc import Iterator
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -69,6 +71,33 @@ def test_reload_switches_gallery_to_another_event(
     assert [face["name"] for face in body["faces"]] == ["Blue Person", "Red Person"]
 
 
+def test_each_loaded_event_recognizes_only_its_own_people(
+    client: TestClient, gallery_source: FakeGallerySource
+) -> None:
+    gallery_source.people_by_event[2] = [gallery_person("u2", "blue")]
+    client.post("/api/v1/faces/reload?event_id=2")
+
+    def match(color_name: str, event_id: int) -> str | None:
+        files = {"image": ("face.png", encode_png(make_face_image(color_name)), "image/png")}
+        person = client.post(f"/api/v1/recognize?event_id={event_id}", files=files).json()["faces"][0]["person"]
+        return person and person["name"]
+
+    assert (match("red", 1), match("blue", 1)) == ("Red Person", None)
+    assert (match("red", 2), match("blue", 2)) == (None, "Blue Person")
+    assert client.get("/api/v1/faces?event_id=1").json()["faces"][0]["name"] == "Red Person"
+
+
+def test_recognize_loads_an_event_that_is_not_loaded_yet(
+    client: TestClient, gallery_source: FakeGallerySource
+) -> None:
+    gallery_source.people_by_event[3] = [gallery_person("u3", "green")]
+    files = {"image": ("face.png", encode_png(make_face_image("green")), "image/png")}
+
+    face = client.post("/api/v1/recognize?event_id=3", files=files).json()["faces"][0]
+
+    assert face["person"]["name"] == "Green Person"
+
+
 def test_faces_cannot_be_uploaded(client: TestClient) -> None:
     files = {"image": ("blue.png", encode_png(make_face_image("blue")), "image/png")}
     assert client.post("/api/v1/faces", data={"name": "Blue"}, files=files).status_code == 405
@@ -102,6 +131,26 @@ def test_browser_frame_is_processed_before_the_response(client: TestClient) -> N
         client.post("/api/v1/stream/stop")
 
 
+def test_tv_stream_on_an_event_checks_in_only_that_events_people(
+    client: TestClient, gallery_source: FakeGallerySource
+) -> None:
+    gallery_source.people_by_event[2] = [gallery_person("u2", "blue")]
+    client.get("/api/v1/check-ins")  # the TV's poll turns camera check-ins on
+    client.post("/api/v1/stream/start", json={"source": "browser", "event_id": 2})
+    try:
+        red = client.post("/api/v1/stream/frame", files=_frame_upload("red")).json()
+        assert red["tracks"][0]["person"] is None  # registered for event 1 only
+        client.post("/api/v1/stream/stop")
+        client.post("/api/v1/stream/start", json={"source": "browser", "event_id": 2})
+        client.post("/api/v1/stream/frame", files=_frame_upload("blue"))
+        body = client.post("/api/v1/stream/frame", files=_frame_upload("blue")).json()
+        assert body["tracks"][0]["person"]["name"] == "Blue Person"
+    finally:
+        client.post("/api/v1/stream/stop")
+    queue = client.get("/api/v1/check-ins").json()["check_ins"]
+    assert [c["person"]["name"] for c in queue] == ["Blue Person"]
+
+
 def test_browser_frame_is_refused_while_stopped(client: TestClient) -> None:
     assert client.post("/api/v1/stream/frame", files=_frame_upload("red")).status_code == 503
 
@@ -119,3 +168,45 @@ def test_dashboard_is_served(client: TestClient) -> None:
     response = client.get("/")
     assert response.status_code == 200
     assert "Faces in view" in response.text
+
+
+def test_engine_no_longer_serves_event_templates(client: TestClient) -> None:
+    assert client.get("/api/v1/events/1/templates").status_code == 404
+
+
+def test_offline_model_files_are_listed_and_served(client: TestClient, settings: Settings) -> None:
+    settings.model_dir.mkdir(parents=True, exist_ok=True)
+    settings.detector_model_path.write_bytes(b"detector")
+    settings.embedder_model_path.write_bytes(b"embedder!")
+
+    manifest = client.get("/api/v1/models").json()
+    assert {(f["role"], f["size"], f["sha256"]) for f in manifest["files"]} == {
+        ("detector", 8, hashlib.sha256(b"detector").hexdigest()),
+        ("embedder", 9, hashlib.sha256(b"embedder!").hexdigest()),
+    }
+    response = client.get(f"/api/v1/models/{settings.embedder_model_file}?v=abc")
+    assert response.content == b"embedder!"
+    assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert response.headers["etag"] == f'"{hashlib.sha256(b"embedder!").hexdigest()}"'
+
+
+def test_only_configured_model_files_are_served(client: TestClient) -> None:
+    assert client.get("/api/v1/models/..%2F..%2F.env").status_code == 404
+    assert client.get("/api/v1/models/other.onnx").status_code == 404
+
+
+def test_embed_returns_normalized_vector_and_threshold(client: TestClient) -> None:
+    files = {"image": ("red.png", encode_png(make_face_image("red")), "image/png")}
+    body = client.post("/api/v1/embed", files=files).json()
+    assert body["embedding_model"]
+    assert 0 < body["match_threshold"] <= 1
+    assert body["top_k"] == 3
+    assert abs(sum(v * v for v in body["embedding"]) - 1) < 1e-3
+    assert len(body["templates"]) == 4
+    assert all(len(t) == len(body["embedding"]) for t in body["templates"])
+
+
+def test_embed_without_a_face_returns_422(client: TestClient) -> None:
+    blank = encode_png(np.zeros((200, 200, 3), dtype=np.uint8))
+    response = client.post("/api/v1/embed", files={"image": ("blank.png", blank, "image/png")})
+    assert response.status_code == 422

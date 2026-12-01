@@ -5,10 +5,10 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { FaceSample, FaceService } from '../core/face.service';
+import { faceLog } from '../core/face-log';
 
 export interface FaceCaptureResult {
-  descriptor: number[]; // 128-d face descriptor
-  image: string; // captured face photo (jpeg data URL)
+  image: string; // captured face photo (jpeg data URL); the server works out the face data
 }
 
 type Point = { x: number; y: number };
@@ -30,7 +30,7 @@ function centroid(points: Point[]): Point {
 }
 
 /**
- * Camera modal that detects a face and returns its descriptor + a still photo. It shows an oval
+ * Camera modal that detects a face and returns a still photo of it. It shows an oval
  * guide and live positioning hints, and auto-captures once the face is centered, close enough,
  * and facing the camera for a short, stable moment. A manual Capture button remains as a fallback.
  */
@@ -72,7 +72,8 @@ export class FaceCaptureDialogComponent implements OnInit, OnDestroy {
     // Load the face models and open the camera in parallel.
     this.face.ensureLoaded().then(
       () => this.loadingModels.set(false),
-      () => {
+      (err) => {
+        faceLog.error('Capture: face finder could not load', err);
         this.loadingModels.set(false);
         this.error.set('Could not load the face-recognition models. Check your connection.');
       },
@@ -100,8 +101,10 @@ export class FaceCaptureDialogComponent implements OnInit, OnDestroy {
       const v = this.videoRef.nativeElement;
       v.srcObject = this.stream;
       await v.play();
+      faceLog.info(`Capture: camera open (${v.videoWidth}×${v.videoHeight})`);
       this.startAutoCapture();
-    } catch {
+    } catch (err) {
+      faceLog.error('Capture: camera could not open', err);
       this.cameraError.set(
         'Could not open the camera. Grant camera permission and use HTTPS (or localhost).',
       );
@@ -146,10 +149,12 @@ export class FaceCaptureDialogComponent implements OnInit, OnDestroy {
     try {
       const sample = await this.face.detect(v);
       if (!sample) {
+        faceLog.frame('Capture: no face in frame');
         this.resetHold('idle', 'Position your face inside the oval');
         return;
       }
       const check = this.evaluate(sample);
+      faceLog.frame(`Capture: face score ${sample.score.toFixed(2)}, width ${Math.round(sample.box.width)} px — ${check.hint}`);
       this.hint.set(check.hint);
       if (!check.ok) {
         this.resetHold('adjust', check.hint);
@@ -163,8 +168,8 @@ export class FaceCaptureDialogComponent implements OnInit, OnDestroy {
         this.stopAutoCapture();
         await this.finalize(sample);
       }
-    } catch {
-      /* transient detection error — try again next tick */
+    } catch (err) {
+      faceLog.warn('Capture: detection failed on this frame', err); // tried again next tick
     } finally {
       this.detecting = false;
     }
@@ -241,7 +246,8 @@ export class FaceCaptureDialogComponent implements OnInit, OnDestroy {
   // Finalize from a detected face (auto- or manual capture): keep the centered still + close camera.
   private async finalize(sample: FaceSample): Promise<void> {
     const image = this.grabStill(this.videoRef.nativeElement, sample.box);
-    this.captured.set({ descriptor: Array.from(sample.descriptor), image });
+    faceLog.info(`Capture: face captured (score ${sample.score.toFixed(2)}, ~${Math.round(image.length / 1365)} KB)`);
+    this.captured.set({ image });
     this.stopAutoCapture();
     this.stopCamera();
   }
@@ -257,7 +263,8 @@ export class FaceCaptureDialogComponent implements OnInit, OnDestroy {
         return;
       }
       await this.finalize(sample);
-    } catch {
+    } catch (err) {
+      faceLog.error('Capture: manual capture failed', err);
       this.error.set('Face capture failed. Please try again.');
     } finally {
       this.busy.set(false);

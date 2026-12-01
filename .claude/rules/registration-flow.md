@@ -57,6 +57,11 @@ Source: `admin-guide` and `participant-guide` skills. Preserve these behaviors w
 - Destructive actions (deactivate user, delete event, cancel registrations, discard changes)
   require a confirmation dialog with the safe option pre-selected.
 - Offline check-ins queue on the device and sync when online; meal-stub scanning needs internet.
+  With the event bundle saved in the browser, a **slow** connection is treated like offline
+  (check in from the bundle, sync in the background); the server keeps the final say.
+- Faces are recognized with **ArcFace only** (face engine online, browser ArcFace on the saved
+  bundle offline / slow); face-api only finds faces and checks pose. Face / Auto check-in stay
+  off until the event bundle is saved in that browser; QR never needs it.
 - **Post-event feedback** is one message per confirmed registrant through `MessageDispatcher`
   (mobile once, email retried), carrying a single-use link. The audience is frozen on first
   prepare; anonymous answers hide the person in the organizer view.

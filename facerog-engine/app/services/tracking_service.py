@@ -97,21 +97,29 @@ class TrackingService:
         self._frame_ready = threading.Condition(self._lock)
         # start/stop arrive on concurrent request threads (a TV page reload sends stop + start).
         self._lifecycle_lock = threading.RLock()
+        # Whose faces the camera matches: an event id, or None for the most recently loaded event.
+        self._event_id: int | None = None
         self._reset_pipeline()
 
     @property
     def is_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def start(self, video_source: str | None = None) -> None:
-        """Start (or restart with a new source) the capture and tracking threads."""
-        with self._lifecycle_lock:
-            self._start(video_source)
+    def start(self, video_source: str | None = None, event_id: int | None = None) -> None:
+        """Start (or restart with a new source or event) the capture and tracking threads.
 
-    def _start(self, video_source: str | None) -> None:
+        Faces are matched against event_id's gallery; None = the most recently loaded event.
+        """
+        with self._lifecycle_lock:
+            self._start(video_source, event_id)
+
+    def _start(self, video_source: str | None, event_id: int | None) -> None:
         if video_source is not None and video_source != self._video_source:
             self._stop()
             self._video_source = video_source
+        if event_id != self._event_id:
+            self._stop()  # tracks named from the other event's faces must not carry over
+            self._event_id = event_id
         if self.is_running:
             return
         # A worker that died still leaves its capture holding the webcam (DirectShow is exclusive),
@@ -371,7 +379,7 @@ class TrackingService:
             weight = face.head_pose.frontal_score * face.detection.score
             track_embedding = state.add_embedding(face.embedding, weight)
             previous = state.identification
-            current = self._recognition_service.identify_embedding(track_embedding)
+            current = self._recognition_service.identify_embedding(track_embedding, self._event_id)
             state.identification = _keep_established_identity(previous, current)
             state.last_recognized_frame = self._frame_index
             state.recognition_count += 1

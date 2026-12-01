@@ -60,9 +60,12 @@ or `onnxruntime-gpu` (CUDA 12 + cuDNN 9). For a lightweight CPU setup, use
 
 ## Register people
 
-People register in the Event Registration app; the backend owns their photos. The engine keeps its
-own copy in `datasets/faces/` (`FRE_DATASET_DIR`), so a restart is ready right away and unchanged
-photos aren't embedded again:
+People register in the Event Registration app; the backend owns their photos and saves each face's
+templates (from `POST /api/v1/embed`) when the face is saved. The engine loads an event's gallery from
+those templates (`GET /api/face-engine/events/{id}/templates`, only people changed since its last
+load) and fetches a photo, for the TV, only when it is new or changed. It keeps one gallery per loaded
+event in memory, and its own copy in `datasets/faces/` (`FRE_DATASET_DIR`), so a restart is ready
+right away:
 
 ```
 datasets/faces/event_2/u15/{info.json, profile.jpg, templates.npy}
@@ -154,16 +157,18 @@ display only, recognition and QR reading use the camera's real image.
 | GET    | `/api/v1/health` | Status, execution provider, enrolled count |
 | GET    | `/api/v1/faces` | Enrolled people |
 | POST   | `/api/v1/faces` | Enroll (`name`, `image` form fields) |
-| POST   | `/api/v1/faces/reload` | Re-scan `datasets/faces` |
+| POST   | `/api/v1/faces/reload?event_id=` | Load or refresh one event's gallery from the backend (others stay loaded); no `event_id` = refresh all loaded events |
 | GET    | `/api/v1/faces/{person_id}/photo` | Registered picture |
 | DELETE | `/api/v1/faces/{person_id}` | Remove the person and their dataset folder |
-| POST   | `/api/v1/recognize` | Identify all faces in an uploaded image: name, photo URL, similarity |
+| POST   | `/api/v1/recognize?event_id=` | Identify all faces in an uploaded image against that event (loaded first if needed; default: most recently loaded): name, photo URL, similarity |
+| POST   | `/api/v1/embed` | Embedding + 4 enrollment templates of the largest face, with model, threshold and top-k |
+| GET    | `/api/v1/models` / `/api/v1/models/{file}` | Model files for the browser: manifest with size and SHA-256; files cached for a year |
 | POST   | `/api/v1/verify` | 1:1 compare `first_image` and `second_image` |
 | GET    | `/api/v1/stream/video` | Annotated MJPEG stream |
 | GET    | `/api/v1/stream/tracks` | Live tracks: identity, similarity, pose, trajectory |
 | GET    | `/api/v1/stream/tracks/{track_id}/zoom` | Zoomed face-structure image |
 | GET    | `/api/v1/stream/events` | Recent identifications |
-| POST   | `/api/v1/stream/start` / `stop` | Control capture (optional `{"source": "..."}`) |
+| POST   | `/api/v1/stream/start` / `stop` | Control capture (optional `{"source": "...", "event_id": N}`; faces match that event's gallery) |
 | POST   | `/api/v1/stream/frame` | One browser webcam frame (`image` form field); answers with the tracks once it's processed |
 | GET    | `/api/v1/check-ins?after_sequence=N` | Checked-in participants after N, all names together |
 | POST   | `/api/v1/check-ins` | Check in every registered face in an uploaded photo (`image` form field) |

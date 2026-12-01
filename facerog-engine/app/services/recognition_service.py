@@ -9,8 +9,7 @@ from app.ml.face_analyzer import FaceAnalyzer
 from app.ml.head_pose import HeadPose
 from app.ml.matcher import Candidate, compute_similarity, is_match, rank_candidates
 from app.models.face_record import FaceRecord
-from app.repositories.face_repository import FaceRepository
-from app.repositories.vector_index import InMemoryVectorIndex
+from app.repositories.event_galleries import EventGalleries
 
 
 @dataclass(frozen=True)
@@ -41,20 +40,21 @@ class VerificationResult:
 
 
 class RecognitionService:
-    """1:N recognition and 1:1 verification against the enrolled gallery."""
+    """1:N recognition against one loaded event's gallery, and 1:1 verification.
+
+    event_id None means the most recently loaded event.
+    """
 
     def __init__(
         self,
         analyzer: FaceAnalyzer,
-        repository: FaceRepository,
-        vector_index: InMemoryVectorIndex,
+        galleries: EventGalleries,
         match_threshold: float,
         top_k: int,
         angled_face_threshold_degrees: float,
     ) -> None:
         self._analyzer = analyzer
-        self._repository = repository
-        self._vector_index = vector_index
+        self._galleries = galleries
         self._match_threshold = match_threshold
         self._top_k = top_k
         self._angled_face_threshold_degrees = angled_face_threshold_degrees
@@ -63,7 +63,11 @@ class RecognitionService:
     def match_threshold(self) -> float:
         return self._match_threshold
 
-    def recognize_faces(self, image: np.ndarray) -> list[FaceRecognition]:
+    @property
+    def top_k(self) -> int:
+        return self._top_k
+
+    def recognize_faces(self, image: np.ndarray, event_id: int | None = None) -> list[FaceRecognition]:
         faces = self._analyzer.analyze(image)
         if not faces:
             raise FaceNotDetectedError()
@@ -72,19 +76,22 @@ class RecognitionService:
                 detection=face.detection,
                 head_pose=face.head_pose,
                 is_angled=face.head_pose.is_angled(self._angled_face_threshold_degrees),
-                identification=self.identify_embedding(face.embedding),
+                identification=self.identify_embedding(face.embedding, event_id),
             )
             for face in faces
         ]
 
-    def identify_embedding(self, embedding: Embedding) -> Identification:
-        gallery = self._vector_index.snapshot()
-        candidates = rank_candidates(embedding, gallery.embeddings, gallery.person_ids, self._top_k)
+    def identify_embedding(self, embedding: Embedding, event_id: int | None = None) -> Identification:
+        gallery = self._galleries.get(event_id)
+        if gallery is None:
+            return Identification(person=None, similarity=0.0, candidates=())
+        snapshot = gallery.vector_index.snapshot()
+        candidates = rank_candidates(embedding, snapshot.embeddings, snapshot.person_ids, self._top_k)
         if not candidates:
             return Identification(person=None, similarity=0.0, candidates=())
         best = candidates[0]
         person = (
-            self._repository.find_record(best.person_id)
+            gallery.repository.find_record(best.person_id)
             if is_match(best.similarity, self._match_threshold)
             else None
         )
@@ -97,9 +104,18 @@ class RecognitionService:
         similarity = compute_similarity(first, second)
         return VerificationResult(similarity, is_match(similarity, self._match_threshold))
 
+    def embed_largest_face(self, image: np.ndarray) -> tuple[Embedding, list[Embedding]]:
+        """The largest face's L2-normalized embedding and its enrollment templates (as taken,
+        mirrored, darkened, low-res), from one detection; raises FaceNotDetectedError if none."""
+        largest = self._largest_face(image)
+        embedding = self._analyzer.embed_detections(image, [largest])[0].embedding
+        return embedding, self._analyzer.embed_enrollment_templates(image, largest)
+
     def _largest_face_embedding(self, image: np.ndarray) -> Embedding:
+        return self._analyzer.embed_detections(image, [self._largest_face(image)])[0].embedding
+
+    def _largest_face(self, image: np.ndarray) -> DetectedFace:
         faces = self._analyzer.detect_faces(image)
         if not faces:
             raise FaceNotDetectedError()
-        largest = max(faces, key=lambda face: face.area)
-        return self._analyzer.embed_detections(image, [largest])[0].embedding
+        return max(faces, key=lambda face: face.area)

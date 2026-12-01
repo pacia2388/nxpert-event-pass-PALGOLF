@@ -8,9 +8,9 @@ Layout (one folder per person, per event):
     datasets/faces/
         event_2/
             u15/
-                info.json       name, photo media type and the embedding model
-                profile.jpg     the registered picture
-                templates.npy   the photo's embeddings, so it isn't embedded again
+                info.json       name, photo media type and hash, and the embedding model
+                profile.jpg     the registered picture (missing if it couldn't be fetched)
+                templates.npy   the backend's templates of the photo
 """
 
 import json
@@ -76,9 +76,11 @@ class LocalGalleryStore:
             info_path.unlink(missing_ok=True)
             for old_photo in folder.glob(f"{PROFILE_STEM}.*"):
                 old_photo.unlink()
-            extension = PHOTO_EXTENSIONS.get(person.photo_media_type, DEFAULT_PHOTO_EXTENSION)
-            photo_name = f"{PROFILE_STEM}{extension}"
-            (folder / photo_name).write_bytes(person.photo)
+            photo_name = None
+            if person.photo:
+                extension = PHOTO_EXTENSIONS.get(person.photo_media_type, DEFAULT_PHOTO_EXTENSION)
+                photo_name = f"{PROFILE_STEM}{extension}"
+                (folder / photo_name).write_bytes(person.photo)
             np.save(folder / TEMPLATES_FILE_NAME, np.stack(embeddings), allow_pickle=False)
             info_path.write_text(
                 json.dumps(
@@ -86,6 +88,7 @@ class LocalGalleryStore:
                         "name": person.name,
                         "photo_file": photo_name,
                         "photo_media_type": person.photo_media_type,
+                        "photo_hash": person.photo_hash,
                         "embedding_model": embedding_model,
                     },
                     indent=2,
@@ -130,8 +133,10 @@ class LocalGalleryStore:
             if info["embedding_model"] != embedding_model:
                 return None
             matrix = np.load(folder / TEMPLATES_FILE_NAME, allow_pickle=False)
-            photo = (folder / info["photo_file"]).read_bytes()
-            person = GalleryPerson(folder.name, info["name"], photo, info["photo_media_type"])
+            photo = (folder / info["photo_file"]).read_bytes() if info["photo_file"] else b""
+            person = GalleryPerson(
+                folder.name, info["name"], photo, info["photo_media_type"], info.get("photo_hash", "")
+            )
         except FileNotFoundError:
             return None  # a save that was cut short
         except (OSError, ValueError, KeyError, TypeError) as err:

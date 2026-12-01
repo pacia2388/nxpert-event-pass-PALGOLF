@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.recognition import BoundingBox, HeadPoseEstimate, PersonMatch
 
@@ -43,6 +43,7 @@ class RecognitionEventResponse(BaseModel):
 
 class StartStreamRequest(BaseModel):
     source: str | None = None
+    event_id: int | None = Field(default=None, ge=1, description="Whose faces to match; default: the most recently loaded event.")
 
 
 class ScanModeRequest(BaseModel):

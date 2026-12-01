@@ -110,7 +110,6 @@ export class UserFormPanelComponent {
 
   // Facial registration state. A newly captured descriptor (JSON), or "cleared".
   hadFace = false;
-  newFace = signal<string | null>(null);
   newFacePhoto = signal<string | null>(null);
   clearFace = signal(false);
 
@@ -130,7 +129,7 @@ export class UserFormPanelComponent {
     return !!this.user();
   }
 
-  faceRegistered = () => !!this.newFace() || (this.hadFace && !this.clearFace());
+  faceRegistered = () => !!this.newFacePhoto() || (this.hadFace && !this.clearFace());
   previewPhoto = () => this.newPhoto() ?? (this.clearPhoto() ? null : this.existingPhoto());
 
   // Viber passes are delivered to the phone number, so it's mandatory when Viber or Both is chosen.
@@ -143,7 +142,7 @@ export class UserFormPanelComponent {
       this.phone !== this.storedPhone ||
       !!this.newPhoto() ||
       this.clearPhoto() ||
-      !!this.newFace() ||
+      !!this.newFacePhoto() ||
       this.clearFace()
     );
   }
@@ -178,7 +177,6 @@ export class UserFormPanelComponent {
     this.newPhoto.set(null);
     this.clearPhoto.set(false);
     this.photoError.set(null);
-    this.newFace.set(null);
     this.newFacePhoto.set(null);
     this.clearFace.set(false);
 
@@ -270,14 +268,12 @@ export class UserFormPanelComponent {
         if (!res) return;
         // The face capture is kept apart from the display photo: recognition uses it, the
         // welcome screen and pass never show it.
-        this.newFace.set(JSON.stringify(res.descriptor));
         this.newFacePhoto.set(res.image);
         this.clearFace.set(false);
       });
   }
 
   removeFace(): void {
-    this.newFace.set(null);
     this.newFacePhoto.set(null);
     this.clearFace.set(true);
   }
@@ -285,12 +281,6 @@ export class UserFormPanelComponent {
   private photoPayload(): string | null {
     if (this.newPhoto()) return this.newPhoto();
     if (this.clearPhoto()) return '';
-    return null;
-  }
-
-  private facePayload(): string | null {
-    if (this.newFace()) return this.newFace();
-    if (this.clearFace()) return '';
     return null;
   }
 
@@ -340,7 +330,6 @@ export class UserFormPanelComponent {
       phone: this.phone,
       canConfirmRegistrations: this.canConfirmRegistrations,
       photo: this.photoPayload(),
-      face: this.facePayload(),
       facePhoto: this.clearFace() ? '' : this.newFacePhoto(),
       notificationChannel: this.notificationChannel,
       birthdate: toIsoDate(this.birthdate),

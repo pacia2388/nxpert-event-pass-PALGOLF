@@ -41,7 +41,11 @@ export class ToastService {
     this.show(message, 'warning', duration);
   }
 
-  private show(message: string, type: ToastType, duration: number): void {
+  eventUpdate(message: string) {
+    return this.show(message, 'success', 4500, true);
+  }
+
+  private show(message: string, type: ToastType, duration: number, distinctEvent = false) {
     const msg = (message ?? '').toString().trim();
     if (!msg) return;
 
@@ -49,7 +53,7 @@ export class ToastService {
     const key = `${type}:${msg}`;
 
     // Exact same toast still fresh → skip.
-    if (key === this.lastKey && now - this.lastAt < 5000) return;
+    if (!distinctEvent && key === this.lastKey && now - this.lastAt < 5000) return;
     // A different error moments after another (same failed request handled in
     // two places) → keep only the first.
     if (type === 'error' && now - this.lastErrorAt < 900) return;
@@ -65,6 +69,6 @@ export class ToastService {
       verticalPosition: 'top',
       panelClass: ['app-toast-panel'],
     };
-    this.snack.openFromComponent(ToastComponent, config);
+    return this.snack.openFromComponent(ToastComponent, config);
   }
 }

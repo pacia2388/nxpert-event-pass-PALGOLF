@@ -291,6 +291,59 @@ public class MailDeliveryPhase3Tests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Plans_show_recorded_recipients_by_channel_only_to_admins()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var admin = await api.AdminAsync();
+        var user = await api.CreateUserAsync(admin, Roles.Participant);
+        using var participant = await api.SignInAsync(user.Email, ApiFixture.UserPassword);
+        using var anonymous = api.Anonymous();
+        var email = ApiFixture.NewEmail();
+        var cc = ApiFixture.NewEmail();
+        const string phone = "+639171234567";
+        var now = DateTimeOffset.UtcNow;
+        var send = new MailPlanSend
+        {
+            Subject = Subject(),
+            Status = MailSendStatus.Sent,
+            SentAt = now,
+            DispatchedAt = now,
+            RecipientCount = 3,
+            Deliveries =
+            [
+                new() { Email = email, EmailSentAt = now, Phone = phone, ViberSentAt = now },
+                new() { Email = cc, EmailSentAt = now, IsCc = true },
+                new() { Email = user.Email, Phone = "+639171234568", MobileAttemptedAt = now },
+            ],
+        };
+        using (var scope = api.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.MailPlans.Add(new MailPlan
+            {
+                Channel = MailPlanChannels.Both,
+                CreatedByUserId = await db.Users.Where(u => u.Email == ApiFixture.AdminEmail)
+                    .Select(u => u.Id).SingleAsync(ct),
+                Sends = [send],
+            });
+            await db.SaveChangesAsync(ct);
+        }
+
+        var plans = await admin.GetFromJsonAsync<JsonElement>("/api/mail-plans", ct);
+        var summary = plans.EnumerateArray().Single(p => p.GetProperty("id").GetInt32() == send.PlanId)
+            .GetProperty("sends")[0];
+        Assert.Equal(2, summary.GetProperty("emailSentCount").GetInt32());
+        Assert.Equal(1, summary.GetProperty("viberSentCount").GetInt32());
+
+        var recipientsUrl = $"/api/mail-plans/sends/{send.Id}/recipients";
+        Assert.Equal(new[] { email, cc }.Order(),
+            await admin.GetFromJsonAsync<string[]>($"{recipientsUrl}/email", ct));
+        Assert.Equal(new[] { phone }, await admin.GetFromJsonAsync<string[]>($"{recipientsUrl}/viber", ct));
+        Assert.Equal(HttpStatusCode.Forbidden, (await participant.GetAsync($"{recipientsUrl}/email", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"{recipientsUrl}/viber", ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task The_progress_notice_reaches_the_organizer_or_the_admins()
     {
         var hub = new CapturingHub();

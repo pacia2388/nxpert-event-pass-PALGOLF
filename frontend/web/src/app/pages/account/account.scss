@@ -12,3 +12,23 @@
 .email-field {
   margin-bottom: 12px;
 }
+
+// A captured or removed face that hasn't been saved yet.
+.face-unsaved {
+  color: #b26a00;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 600;
+}
+.face-unsaved-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: #8a5300;
+  background: rgb(242 179 61 / 16%);
+  border: 1px solid rgb(242 179 61 / 60%);
+}

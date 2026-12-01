@@ -13,12 +13,15 @@ namespace EventRegistration.Api.Controllers;
 public class RegistrationsController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly IFaceEngine _faceEngine;
     private readonly PassService _pass;
     private readonly IConfiguration _config;
     private readonly NotificationService _notify;
 
-    public RegistrationsController(AppDbContext db, PassService pass, IConfiguration config, NotificationService notify)
+    public RegistrationsController(AppDbContext db, PassService pass, IConfiguration config, NotificationService notify,
+        IFaceEngine faceEngine)
     {
+        _faceEngine = faceEngine;
         _db = db;
         _pass = pass;
         _config = config;
@@ -326,7 +329,7 @@ public class RegistrationsController : ControllerBase
                 ev.Id, ev.Title, user.FullName, SingleSessionTitle(ev, targets), created, false, DateTime.Now));
         // Realtime: push the new rows so an open Attendance tab appends them in place.
         await _notify.AttendeesChangedAsync(ev.Id, added.Select(r => r.Id));
-        if (created > 0) await _notify.FaceGalleryChangedAsync(ev.Id);
+        if (created > 0) await _notify.FaceGalleryChangedAsync(ev.Id, FaceEmbeddingData.Parse(user.FaceEmbedding) is null ? 0 : 1);
 
         // No pass is issued here — registrations stay pending until an admin confirms them.
         var editToken = await EditTokenForAsync(ev, uid, null);
@@ -418,13 +421,15 @@ public class RegistrationsController : ControllerBase
         // Optional facial registration (the guest opted in + consented on the form). Validate the
         // descriptor and block a face that's already enrolled (an account member, or another member
         // for this event) so one person can't register as two different members.
-        var face = string.IsNullOrWhiteSpace(req.Face) ? null : req.Face;
+        var face = string.IsNullOrWhiteSpace(req.FacePhoto) ? null : req.FacePhoto;
+        FaceMatcher.FaceCheck? check = null;
         if (face is not null)
         {
-            if (FaceMatcher.Parse(face) is null)
-                return BadRequest(new { message = "The captured face data is invalid. Please re-capture." });
-            var dupOwner = await FaceMatcher.FindDuplicateForGuestAsync(_db, face, ev.Id, senate);
-            if (dupOwner is not null)
+            if (!face.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase) || face.Length > 2_000_000)
+                return BadRequest(new { message = "The captured face photo is invalid. Please re-capture." });
+            check = await FaceMatcher.FindDuplicateForGuestAsync(_db, _faceEngine, req.FacePhoto, ev.Id, senate, _notify);
+            if (check.Error is not null) return StatusCode(check.Status, new { message = check.Error });
+            if (check.Duplicate is { } dupOwner)
                 return Conflict(new { message = $"This face is already registered ({dupOwner}). If that's you, use your existing registration or sign in." });
         }
 
@@ -458,8 +463,8 @@ public class RegistrationsController : ControllerBase
                 RegisteredAt = DateTime.Now,
                 Token = Guid.NewGuid(),
                 FormResponses = responsesJson,
-                FaceDescriptor = face,
-                FacePhoto = face is null ? null : (string.IsNullOrWhiteSpace(req.FacePhoto) ? null : req.FacePhoto),
+                FacePhoto = face,
+                FaceEmbedding = check?.Embedding,
                 GuestPhoto = displayPicture,
             };
             _db.Registrations.Add(reg);
@@ -479,7 +484,7 @@ public class RegistrationsController : ControllerBase
             await _notify.NewRegistrationAsync(new NewRegistrationNotice(
                 ev.Id, ev.Title, req.FullName.Trim(), SingleSessionTitle(ev, targets), created, true, DateTime.Now));
         await _notify.AttendeesChangedAsync(ev.Id, added.Select(r => r.Id));
-        if (created > 0) await _notify.FaceGalleryChangedAsync(ev.Id);
+        if (created > 0) await _notify.FaceGalleryChangedAsync(ev.Id, check?.Embedding is null ? 0 : 1);
 
         // Registrations are pending confirmation — the pass is emailed only after an admin confirms.
         var editToken = await EditTokenForAsync(ev, null, senate);
@@ -553,7 +558,7 @@ public class RegistrationsController : ControllerBase
             .FirstOrDefaultAsync(e => e.PublicSlug == req.Slug);
         if (ev is null) return NotFound(new { message = "Event not found." });
 
-        int created = 0, skipped = 0;
+        int created = 0, skipped = 0, postedFaces = 0;
         var added = new List<Registration>();
         foreach (var item in req.Items ?? new())
         {
@@ -571,8 +576,12 @@ public class RegistrationsController : ControllerBase
 
             var responsesJson = FormJson.WriteResponses(item.Responses);
             var senate = string.IsNullOrWhiteSpace(item.SenateNo) ? null : item.SenateNo.Trim();
-            // Keep a valid face only; a duplicate synced late just gets dropped (not blocked).
-            var face = FaceMatcher.Parse(item.Face) is null ? null : item.Face;
+            // Keep a face photo only; a duplicate synced late isn't blocked. Its face data is
+            // worked out now when the engine answers (else the face waits for the backfill).
+            var face = string.IsNullOrWhiteSpace(item.FacePhoto)
+                || !item.FacePhoto.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase) ? null : item.FacePhoto;
+            var before = created;
+            var faceData = face is null ? null : await FaceMatcher.EmbedJsonAsync(_faceEngine, face);
             foreach (var sid in targets)
             {
                 // De-dup on the member (Senate No.) — one email may cover several members.
@@ -593,18 +602,19 @@ public class RegistrationsController : ControllerBase
                     RegisteredAt = item.RegisteredAt ?? DateTime.Now,
                     Token = Guid.NewGuid(),
                     FormResponses = responsesJson,
-                    FaceDescriptor = face,
-                    FacePhoto = face is null ? null : (string.IsNullOrWhiteSpace(item.FacePhoto) ? null : item.FacePhoto),
+                    FacePhoto = face,
+                    FaceEmbedding = faceData,
                     GuestPhoto = string.IsNullOrWhiteSpace(item.DisplayPicture) ? null : item.DisplayPicture,
                 };
                 _db.Registrations.Add(reg);
                 added.Add(reg);
                 created++;
             }
+            if (created > before && faceData is not null && faceData != FaceMatcher.NoFace) postedFaces++;
         }
         await _db.SaveChangesAsync();
         await _notify.AttendeesChangedAsync(ev.Id, added.Select(r => r.Id));
-        if (created > 0) await _notify.FaceGalleryChangedAsync(ev.Id);
+        if (created > 0) await _notify.FaceGalleryChangedAsync(ev.Id, postedFaces);
         return Ok(new OfflineRegSyncResult(created, skipped));
     }
 

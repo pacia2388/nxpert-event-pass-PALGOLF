@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import cv2
@@ -6,10 +7,12 @@ import pytest
 
 from app.api.dependencies import ServiceContainer, wire_services
 from app.core.config import Settings
+from app.core.exceptions import EngineError, InvalidImageError
 from app.ml.detector import DetectedFace
 from app.ml.embedder import Embedding, l2_normalize
 from app.ml.face_analyzer import FaceAnalyzer
-from app.repositories.backend_gallery import GalleryPerson
+from app.repositories.backend_gallery import EventTemplates, GalleryPerson, TemplatePerson
+from app.utils.image import decode_image
 
 EMBEDDING_DIMENSION = 512
 FACE_COLORS = {"red": (0, 0, 255), "blue": (255, 0, 0), "green": (0, 255, 0)}
@@ -66,19 +69,68 @@ def gallery_person(person_id: str, color_name: str) -> GalleryPerson:
 
 
 class FakeGallerySource:
-    """Stands in for the backend: event_id -> that event's registrants."""
+    """Stands in for the backend: event_id -> that event's registrants.
+
+    Like the API, it serves templates made from each photo (a photo without a face is "not
+    ready") and, with `since`, only people whose photo changed after that answer.
+    """
 
     def __init__(self, people_by_event: dict[int, list[GalleryPerson]]) -> None:
         self.people_by_event = people_by_event
         self.fetch_count = 0
+        self.since_requests: list[str | None] = []
+        self.photo_requests: list[str] = []
+        self.photo_error: EngineError | None = None
+        self.embedding_model = FakeEmbedder.model_name
         self.finished_events: set[int] = set()
+        self._analyzer = FaceAnalyzer(FakeDetector(), FakeEmbedder(), min_face_size_pixels=10)
+        # generatedAt -> (event, person_id -> photo hash) as served then.
+        self._answers: dict[str, tuple[int, dict[str, str]]] = {}
 
-    def fetch_people(self, event_id: int) -> list[GalleryPerson]:
+    def fetch_templates(self, event_id: int, since: str | None) -> EventTemplates:
         self.fetch_count += 1
-        return list(self.people_by_event.get(event_id, []))
+        self.since_requests.append(since)
+        people = self.people_by_event.get(event_id, [])
+        hashes = {p.person_id: photo_hash(p.photo) for p in people}
+        _, before = self._answers.get(since, (event_id, {})) if since else (event_id, {})
+        generated_at = f"2026-12-01T09:{len(self._answers):02d}:00Z"
+        self._answers[generated_at] = (event_id, hashes)
+        ready, not_ready = [], []
+        for person in people:
+            if before.get(person.person_id) == hashes[person.person_id]:
+                continue
+            templates = self._templates(person.photo)
+            if templates:
+                ready.append(
+                    TemplatePerson(
+                        person.person_id, person.name, hashes[person.person_id], self.embedding_model, templates
+                    )
+                )
+            else:
+                not_ready.append(person.person_id)
+        return EventTemplates(generated_at, ready, not_ready, set(hashes))
+
+    def fetch_photo(self, event_id: int, person_id: str) -> tuple[bytes, str]:
+        self.photo_requests.append(person_id)
+        if self.photo_error:
+            raise self.photo_error
+        person = next(p for p in self.people_by_event[event_id] if p.person_id == person_id)
+        return person.photo, person.photo_media_type
 
     def fetch_finished_events(self, event_ids: set[int]) -> set[int]:
         return self.finished_events & event_ids
+
+    def _templates(self, photo: bytes) -> list[Embedding]:
+        try:
+            image = decode_image(photo)
+        except InvalidImageError:
+            return []
+        faces = self._analyzer.detect_faces(image)
+        return self._analyzer.embed_enrollment_templates(image, faces[0]) if faces else []
+
+
+def photo_hash(photo: bytes) -> str:
+    return hashlib.sha256(photo).hexdigest()[:8]
 
 
 @pytest.fixture
@@ -92,6 +144,7 @@ def settings(tmp_path: Path) -> Settings:
     # Continuous detection: most tests feed a frame or two and expect it identified right away.
     return Settings(
         dataset_dir=tmp_path / "faces",
+        model_dir=tmp_path / "weights",  # never the real weights: tests write fake files here
         backend_event_id=1,
         video_autostart=False,
         match_threshold=0.9,

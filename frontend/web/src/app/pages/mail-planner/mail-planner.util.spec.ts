@@ -11,6 +11,8 @@ function send(id: number, at: Date): PlanSend {
     images: 0,
     status: 'Scheduled',
     recipientCount: 0,
+    emailSentCount: 0,
+    viberSentCount: 0,
     lastError: null,
   };
 }

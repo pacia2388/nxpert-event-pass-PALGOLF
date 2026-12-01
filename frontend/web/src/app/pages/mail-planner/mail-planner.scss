@@ -478,6 +478,22 @@ $muted: #64748b;
   }
 }
 
+.recipient-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pg-blue);
+  font: inherit;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.plan-meta > .recipient-summary {
+  flex-wrap: wrap;
+}
+
 .plan-actions {
   display: flex;
   align-items: center;

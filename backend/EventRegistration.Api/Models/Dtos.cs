@@ -60,8 +60,7 @@ public record UserDto(
     string? Department = null, string? JobRole = null, string? Gender = null);
 
 // Password is required on create, optional on update (blank = keep current).
-// Face: a JSON array of 128 floats (the face descriptor) captured during facial registration;
-// null = leave unchanged, "" = clear.
+// Older clients send Face = "" to withdraw enrollment. FacePhoto carries the camera capture.
 // NotificationChannel: "Email" (default) or "Viber". When "Viber", Phone is required.
 public record AdminUserUpsertRequest(
     string FirstName, string? MiddleInitial, string LastName, string? SenateNo, string? Level,
@@ -84,10 +83,6 @@ public record UserImportError(int Row, string Name, string Message);
 public record UserImportResult(int Created, int Skipped, int Failed, List<UserImportError> Errors,
     int LinksQueued = 0);
 
-// Registered face descriptors for facial-recognition check-in.
-public record FaceDescriptorDto(int UserId, string FullName, float[] Descriptor);
-// A guest registration's face for an event, matched by the scanner and checked in by Token.
-public record RegistrationFaceDto(string Token, string Name, float[] Descriptor);
 // One registrant in the face engine's gallery. Photo is the registered picture (a data URL).
 public record FaceEngineGalleryItem(string PersonId, string Name, string Photo);
 
@@ -102,7 +97,7 @@ public record NewRegistrationNotice(
 public record AttendeesChangedNotice(int EventId, List<AttendeeDto> Attendees, List<int> RemovedIds);
 // Sent to admins when an event's face gallery changed (registration added/removed, photo changed),
 // so an open door TV re-syncs the face engine.
-public record FaceGalleryChangedNotice(int EventId);
+public record FaceGalleryChangedNotice(int EventId, int NewFaces = 0);
 // Sent to admins when an event's verify-only mode is switched, so open scanners / TVs follow it.
 public record VerifyOnlyChangedNotice(int EventId, bool Enabled);
 // Sent to the organizer running a Viber broadcast after each recipient, so the dialog shows progress.
@@ -117,22 +112,40 @@ public record RegistrationApprovedNotice(
 public record KitClaimedNotice(
     int RegistrationId, int EventId, string EventTitle, string? SessionTitle, string? ClaimedBy, DateTime At);
 
-// ---- Offline bundle: everything the scanner/registration screens need with no network ----
+// ---- Local bundle: everything the scanner/registration screens need with no network ----
 public record OfflineEventDto(
     int Id, string Title, string PublicSlug, string? WelcomeMessage, DateTime StartsAt,
     DateTime EndsAt, string Venue, string Status, bool IsPublicLinkEnabled, string? BannerImage,
     bool VerifyOnly = false);
 public record OfflineSessionDto(
     int Id, string Title, DateTime StartsAt, DateTime EndsAt, string? Venue, int? Capacity);
+// Photos: inline data URLs only when the bundle is asked for with photos (first download, file
+// export); otherwise PhotoVersion says which photo to fetch (GET .../offline-photos) when it changed.
 public record OfflineMemberDto(
     int UserId, string FullName, string? Level, string? SenateNo, string? Organization,
-    string? PhotoUrl, float[]? Face);
+    string? PhotoUrl, string? PhotoVersion = null);
+// DisplayPicture / PhotoVersion: a guest's own display photo; a member's is on OfflineMemberDto.
 public record OfflineRegDto(
     string Token, int? UserId, string? GuestName, int? SessionId, bool Confirmed, DateTime? CheckedInAt,
-    float[]? Face, string? DisplayPicture = null);
+    string? DisplayPicture = null, string? PhotoVersion = null);
+// ArcFace face data, from the saved FaceEmbedding. PersonId: "u{userId}" or "g{token}".
+public record OfflineFacePersonDto(string PersonId, string Name, List<float[]> Templates);
+// See FaceTemplates.ToOffline: People / NotReady are the changed ones, Current is everyone with a face.
+public record OfflineFaceDataDto(
+    string? EmbeddingModel, double MatchThreshold, int TopK, List<OfflineFacePersonDto> People,
+    List<string> NotReady, List<string> Current);
+// Since = the generatedAt this answer builds on (null = full bundle): only rows changed since then
+// are listed, and Tokens lists every current registration so the browser drops removed ones.
+// BannerVersion: the banner to fetch when BannerImage isn't inline.
 public record OfflineBundleDto(
     OfflineEventDto Event, List<OfflineSessionDto> Sessions, List<OfflineMemberDto> Members,
-    List<OfflineRegDto> Registrations, List<FormFieldDef> FormFields, DateTime GeneratedAt);
+    List<OfflineRegDto> Registrations, List<FormFieldDef> FormFields, DateTime GeneratedAt,
+    OfflineFaceDataDto? FaceData = null, DateTime? Since = null, List<string>? Tokens = null,
+    string? BannerVersion = null);
+
+// For the face engine: an event's saved templates (FaceEngineController), changed people only with since.
+public record FaceEngineTemplatePerson(string PersonId, string Name, string PhotoHash, string EmbeddingModel, List<float[]> Templates);
+public record FaceEngineTemplates(DateTime GeneratedAt, List<FaceEngineTemplatePerson> People, List<string> NotReady, List<string> Current);
 
 // ---- Sync (upload actions captured while offline) ----
 public record SyncCheckInItem(string Token, DateTime CheckedInAt);
@@ -142,7 +155,7 @@ public record SyncCheckInResult(int Applied, int AlreadyChecked, int NotFound);
 public record OfflineRegItem(
     string FullName, string? Email, string? Phone, List<int>? SessionIds,
     Dictionary<string, string>? Responses, DateTime? RegisteredAt, string? NotificationChannel = null,
-    string? Face = null, string? SenateNo = null, string? DisplayPicture = null,
+    string? SenateNo = null, string? DisplayPicture = null,
     [StringLength(2_000_000)] string? FacePhoto = null);
 public record OfflineRegSyncRequest(string Slug, List<OfflineRegItem> Items);
 public record OfflineRegSyncResult(int Created, int Skipped);
@@ -157,7 +170,7 @@ public record ProfileDto(
 
 // Password change is optional: supply CurrentPassword + NewPassword to change it.
 // NotificationChannel: "Email" (default) or "Viber". When "Viber", Phone is required.
-// Face: JSON array of 128 floats (face descriptor); null = unchanged, "" = clear.
+// Older clients may still send Face = "" to withdraw enrollment.
 public record ProfileUpdateRequest(
     string FirstName, string? MiddleInitial, string LastName, string? SenateNo, string? Level,
     string? Organization, string? Phone, string? Photo, string? CurrentPassword, string? NewPassword,
@@ -258,7 +271,7 @@ public record RegisterForEventRequest(int EventId, List<int>? SessionIds, Dictio
 // where the pass is sent once confirmed (Email or Viber); the matching contact is then required.
 public record GuestRegisterRequest(string FullName, string? Email, string? Phone,
     List<int>? SessionIds, Dictionary<string, string>? Responses, string? NotificationChannel,
-    string? Face, string? SenateNo, string? DisplayPicture = null,
+    string? SenateNo, string? DisplayPicture = null,
     [StringLength(2_000_000)] string? FacePhoto = null);
 
 // Result of a (possibly multi-session) registration submission. EditToken lets the caller

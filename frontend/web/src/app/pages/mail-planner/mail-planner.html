@@ -201,10 +201,37 @@
                 } @else {
                   <span class="general-chip"><mat-icon>campaign</mat-icon>General mail</span>
                 }
-                <span [matTooltip]="receiverSummary(m)"
-                  ><mat-icon>group</mat-icon>{{ item.receivers }} receivers ·
-                  {{ receiverSummary(m) }}</span
-                >
+                <span class="recipient-summary">
+                  <mat-icon>group</mat-icon>
+                  {{ item.receivers }} {{ item.receivers === 1 ? 'receiver' : 'receivers' }}
+                  @if (item.send.emailSentCount > 0) {
+                    ·
+                    <button
+                      type="button"
+                      class="recipient-link"
+                      (click)="openRecipients(item.send, 'email')"
+                    >
+                      {{ item.send.emailSentCount }} email
+                    </button>
+                  }
+                  @if (item.send.viberSentCount > 0) {
+                    ·
+                    <button
+                      type="button"
+                      class="recipient-link"
+                      (click)="openRecipients(item.send, 'viber')"
+                    >
+                      {{ item.send.viberSentCount }} Viber
+                    </button>
+                  }
+                  @if (
+                    status !== 'Sent' && !item.send.emailSentCount && !item.send.viberSentCount
+                  ) {
+                    @if (receiverSummary(m); as summary) {
+                      <span [matTooltip]="summary">· {{ summary }}</span>
+                    }
+                  }
+                </span>
                 <span
                   ><mat-icon>{{ channelIcons[m.channel] }}</mat-icon
                   >{{ m.channel }}</span

@@ -91,12 +91,16 @@ public class User
     // Optional profile photo as a data URL (data:image/...;base64,...). Shown on the TV
     // welcome display at check-in. Uploaded by the member at sign-up.
     public string? PhotoUrl { get; set; }
-    // Optional 128-dimension face descriptor (JSON array of floats) captured during facial
-    // registration, used later for facial-recognition check-in.
-    public string? FaceDescriptor { get; set; }
     // The still captured during facial registration (a data URL). Used only by the recognition
     // gallery — the welcome screen / pass always show PhotoUrl.
     public string? FacePhoto { get; set; }
+    // ArcFace data of the face photo (FaceEmbeddingData JSON): the duplicate-face check's vector and
+    // the check-in templates. Filled in when the face is saved; AppDbContext clears it when the photo changes.
+    public string? FaceEmbedding { get; set; }
+    // Set by AppDbContext: any change (local bundle refresh) / a photo or face change (photo + face data refresh).
+    public DateTime UpdatedAt { get; set; }
+    public DateTime FaceChangedAt { get; set; }
+    public DateTime DisplayPhotoChangedAt { get; set; }
     [MaxLength(256)] public string Email { get; set; } = "";
     // Unique login handle (stored lower-case). Members can sign in with username or email.
     [MaxLength(100)] public string Username { get; set; } = "";
@@ -173,6 +177,8 @@ public class TeamMember
 public class Event
 {
     public int Id { get; set; }
+    // Set by AppDbContext on any change (local bundle version).
+    public DateTime UpdatedAt { get; set; }
     public int? CompanyId { get; set; }
     [MaxLength(300)] public string Title { get; set; } = "";
     public string Description { get; set; } = "";
@@ -372,13 +378,15 @@ public class Registration
     public DateTime? PassEmailSentAt { get; set; }
     // Answers to the event's custom form: JSON object keyed by field key.
     public string? FormResponses { get; set; }
-    // Optional 128-dimension face descriptor (JSON array of floats) captured by a GUEST during
-    // public registration, used for facial-recognition check-in. Account registrations use the
-    // linked User's FaceDescriptor instead.
-    public string? FaceDescriptor { get; set; }
     // The still captured by a GUEST during facial registration (a data URL), used only by the
     // recognition gallery. GuestPhoto stays the display picture.
     public string? FacePhoto { get; set; }
+    // ArcFace data of the face photo (FaceEmbeddingData JSON), like User.FaceEmbedding.
+    public string? FaceEmbedding { get; set; }
+    // Set by AppDbContext, like User.UpdatedAt / FaceChangedAt.
+    public DateTime UpdatedAt { get; set; }
+    public DateTime FaceChangedAt { get; set; }
+    public DateTime DisplayPhotoChangedAt { get; set; }
     // Optional display picture (a data URL) uploaded by a GUEST during public registration, shown
     // to staff on the check-in screen to confirm identity. Account registrations use User.PhotoUrl.
     public string? GuestPhoto { get; set; }

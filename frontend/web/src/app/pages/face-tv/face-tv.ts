@@ -1,5 +1,8 @@
+import type { Box } from '../../core/arcface/arcface.types';
+import { FaceDataNotices } from '../../core/face-data-notices';
 import {
   Component,
+  DestroyRef,
   ElementRef,
   HostListener,
   OnDestroy,
@@ -12,7 +15,8 @@ import {
   untracked,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { MatIconModule } from '@angular/material/icon';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { debounceTime, filter, firstValueFrom, timeout } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { CAMERA_FAILURE_MESSAGES, CameraFailure, cameraFailure } from '../../core/camera-failure';
@@ -24,7 +28,12 @@ import {
   EngineTrack,
   FaceEngineService,
 } from '../../core/face-engine.service';
-import { AttendeeDto, CheckInResult } from '../../core/models';
+import { AttendeeDto, CheckInResult, OfflineBundle } from '../../core/models';
+import { OfflineService } from '../../core/offline.service';
+import { CheckInFaceMatcher, FaceMatcherState } from '../../core/checkin-face-matcher.service';
+import { MatchConfirmer, STEADY_FRAMES } from '../../core/arcface/match-confirmer';
+import { readQr } from '../../core/qr-frame-reader';
+import { ModelAutoDownload } from '../../shared/model-download';
 import { RealtimeService } from '../../core/realtime.service';
 import { TvBanner, TvBannerService } from '../../core/tv-banner.service';
 
@@ -40,6 +49,8 @@ const REPLAY_RECENT_SECONDS = 30;
 const QUEUE_SLOTS = 4;
 // The attendee list also refreshes on its own, to pick up QR and manual check-ins.
 const ATTENDEES_REFRESH_MS = 30 * 1000;
+const SERVER_CHECK_MS = 5000;
+const SERVER_CHECK_TIMEOUT_MS = 5000;
 const CAMERA_RETRY_MS = 3000;
 // An engine that accepts connections but never answers counts as offline.
 const ENGINE_TIMEOUT_MS = 10 * 1000;
@@ -90,6 +101,11 @@ type BannerFit = 'cover' | 'contain' | 'fill';
 const BANNER_FIT_KEY = 'nxpass.tvBannerFit';
 const BANNER_FITS: BannerFit[] = ['cover', 'contain', 'fill'];
 const BANNER_NOTICE_MS = 6000;
+// On this device (offline / slow / engine down): how often a still is checked, how long the same
+// pass or person is ignored after their result, and how many unmatched looks make a face "unknown".
+const CAMERA_IDLE_WAIT_MS = 400;
+const LOCAL_REPEAT_MS = 10 * 1000;
+const LOCAL_UNKNOWN_FRAMES = 6;
 
 function loadBannerFit(): BannerFit {
   try {
@@ -150,16 +166,15 @@ function smoothed(previous: number | null, value: number): number {
 }
 
 // The preview is mirrored like a selfie camera, so the boxes are too; the frames stay unmirrored.
-function faceBox(track: EngineTrack, snapshot: EngineSnapshot): FaceBox {
-  const { x1, y1, x2, y2 } = track.bbox;
-  const { frame_width: w, frame_height: h } = snapshot;
+function faceBox(id: number, status: FaceBox['status'], bbox: EngineTrack['bbox'], w: number, h: number): FaceBox {
+  const { x1, y1, x2, y2 } = bbox;
   return {
-    id: track.track_id,
+    id,
     left: (1 - x2 / w) * 100,
     top: (y1 / h) * 100,
     width: ((x2 - x1) / w) * 100,
     height: ((y2 - y1) / h) * 100,
-    status: track.status,
+    status,
   };
 }
 
@@ -176,6 +191,7 @@ function isNotRegistered(track: EngineTrack, frameWidth: number): boolean {
 // announces on its own.
 type TvResult = Omit<CheckInResult, 'status'> & {
   status: CheckInResult['status'] | 'notregistered';
+  queued?: boolean; // recorded from the saved bundle; syncs to the server later
 };
 
 // One person on the TV. Someone recognized is shown as soon as the engine reports them; result is
@@ -195,6 +211,7 @@ interface TvItem {
  */
 @Component({
   selector: 'app-face-tv',
+  imports: [MatIconModule, RouterLink],
   templateUrl: './face-tv.html',
   styleUrl: './face-tv.scss',
 })
@@ -205,6 +222,9 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   private engine = inject(FaceEngineService);
   private realtime = inject(RealtimeService);
   private tvBanners = inject(TvBannerService);
+  protected offline = inject(OfflineService);
+  protected matcher = inject(CheckInFaceMatcher);
+  private modelDownload = inject(ModelAutoDownload);
 
   readonly eventId = Number(this.route.snapshot.paramMap.get('eventId'));
   readonly cameraStream = signal<MediaStream | null>(null);
@@ -243,6 +263,35 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   readonly shown = computed(() => (this.current() ? [this.current()!] : []));
   readonly waiting = signal<TvItem[]>([]);
   readonly queuePreview = computed(() => this.waiting().slice(0, QUEUE_SLOTS));
+  // Offline, slow, or the engine not answering: the TV works from the saved bundle on this device
+  // (browser ArcFace + QR read here, check-ins queued) and uploads no frames.
+  readonly localMode = computed(() => this.matcher.localOnly() || this.offline.preferBundle() || !this.engineOnline());
+  // Face check-in needs the event bundle saved in this browser (downloaded on the event page).
+  readonly faceUsable = computed(() => !!this.matcher.status()?.usable);
+  readonly bundleAt = signal<string | null>(null);
+  // Where faces are recognized (label states mapped in CheckInFaceMatcher).
+  readonly faceMatcher = computed<FaceMatcherState>(() =>
+    !this.faceUsable() || this.deviceFailed()
+      ? 'off'
+      : this.localMode()
+        ? 'device'
+        : 'server',
+  );
+  private readonly deviceFailed = signal(false);
+  private bundle: OfflineBundle | null = null;
+  private confirmer = new MatchConfirmer(STEADY_FRAMES);
+  private localRecent = new Map<string, number>();
+  private unknownStreak = 0;
+  // Toolbar wifi icon: connection to the server (fast / slow / offline).
+  readonly net = computed(() =>
+    !this.offline.online()
+      ? { state: 'offline', icon: 'wifi_off', label: 'Offline' }
+      : !this.offline.serverReachable()
+        ? { state: 'offline', icon: 'cloud_off', label: 'Server not reachable: checking in on this device' }
+      : this.offline.speed() === 'slow'
+        ? { state: 'slow', icon: 'network_wifi_1_bar', label: 'Slow connection: the server is answering slowly' }
+        : { state: 'online', icon: 'wifi', label: 'Online' },
+  );
   readonly queueOverflow = computed(() => Math.max(0, this.waiting().length - QUEUE_SLOTS));
   readonly displaySeconds = signal(3);
 
@@ -373,7 +422,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
         return {
           tone: 'good',
           kicker: r.welcomeMessage || this.eventWelcome() || 'Welcome',
-          badge: '✓ Checked in',
+          badge: r.queued ? '✓ Checked in (will sync)' : '✓ Checked in',
           note: at,
           ...details,
         };
@@ -406,7 +455,8 @@ export class FaceTvComponent implements OnInit, OnDestroy {
           tone: 'notice',
           kicker: null,
           badge: 'Please see the registration desk',
-          note: null,
+          // On the saved bundle: "Not in this PC's data (downloaded …) — check at the desk".
+          note: r.message || null,
           ...none,
         };
       case 'notstarted':
@@ -457,6 +507,8 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   private lastZoomAt = 0;
   // The engine holds this event's current registrants, so a face that matches none isn't theirs.
   private galleryReady = false;
+  private remoteStreamRequested = false;
+  private skipEngineBacklog = false;
   // Faces announced as not registered, with the engine frame each was last in view. A face is
   // announced once while its box stays up; once the box has gone, it can be announced again.
   private announcedTracks = new Map<number, number>();
@@ -470,6 +522,30 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   private bannerNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
+    this.matcher.selectEvent(this.eventId);
+    let previous = this.matcher.localOnly();
+    effect(() => {
+      const local = this.matcher.localOnly();
+      if (local === previous) return;
+      previous = local;
+      untracked(() => {
+        this.faceBoxes.set([]);
+        this.faceZooms.set([]);
+        this.confirmer.reset();
+        if (local) void this.stopRemoteStream();
+        else {
+          this.skipEngineBacklog = true;
+          this.loadGallery();
+        }
+        if (this.cameraOn()) void this.startCamera();
+      });
+    });
+    inject(FaceDataNotices).watch(this.route, inject(DestroyRef));
+    this.realtime.attendeesChanged$.pipe(
+      filter(n => n.eventId === this.eventId),
+      debounceTime(GALLERY_CHANGE_DEBOUNCE_MS),
+      takeUntilDestroyed(),
+    ).subscribe(() => void this.refreshBundle());
     this.realtime.faceGalleryChanged$
       .pipe(
         filter((n) => n.eventId === this.eventId),
@@ -495,18 +571,49 @@ export class FaceTvComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     void this.startCamera();
-    this.loadEvent();
+    void this.loadBundle();
     this.loadGallery();
     this.loadAttendees();
     this.loadCustomBanner();
     this.poll();
     this.timers.push(
       setInterval(() => this.poll(), POLL_MS),
+      // Engine faces and the saved bundle refresh together (changes only); this also picks up
+      // banner / welcome message edits made while the TV is open.
       setInterval(() => this.loadGallery(), GALLERY_SYNC_MS),
-      // Picks up banner / welcome message edits made while the TV is open.
-      setInterval(() => this.loadEvent(), GALLERY_SYNC_MS),
       setInterval(() => this.loadAttendees(), ATTENDEES_REFRESH_MS),
+      setInterval(() => this.checkServer(), SERVER_CHECK_MS),
     );
+    void this.checkServer();
+  }
+
+  // The saved copy first (works offline), then brought up to date; the server is asked for the
+  // event directly only when nothing is saved.
+  private async loadBundle(): Promise<void> {
+    this.applyBundle(await this.offline.getBundle(this.eventId).catch(() => null));
+    await this.refreshBundle();
+    if (!this.bundle) this.loadEvent();
+    // No face engine model on this PC yet, or an older one: download it (cancellable).
+    if (await this.modelDownload.run()) await this.refreshBundle();
+  }
+
+  private async refreshBundle(): Promise<void> {
+    const b = await this.offline.refreshBundle(this.eventId);
+    if (this.destroyed) return;
+    if (b) this.applyBundle(b);
+    const wasUsable = this.faceUsable();
+    await this.matcher.refresh(this.eventId);
+    if (wasUsable !== this.faceUsable()) this.applyScanMode();
+  }
+
+  private applyBundle(b: OfflineBundle | null): void {
+    this.bundle = b;
+    this.bundleAt.set(b?.generatedAt ?? null);
+    if (!b) return;
+    this.eventTitle.set(b.event.title);
+    this.eventWelcome.set(b.event.welcomeMessage);
+    this.verifyOnly.set(!!b.event.verifyOnly);
+    this.eventBanner.set(b.event.bannerImage);
   }
 
   ngOnDestroy(): void {
@@ -517,7 +624,8 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     if (this.bannerNoticeTimer) clearTimeout(this.bannerNoticeTimer);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     this.stopLocalCamera();
-    this.engine.stopStream().subscribe({ error: () => {} });
+    void this.stopRemoteStream();
+    this.matcher.release();
   }
 
   // The webcam is released right away, so the scanner can open it as soon as we get there.
@@ -525,17 +633,21 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     if (this.exiting()) return;
     this.exiting.set(true);
     this.stopLocalCamera();
-    try {
-      await firstValueFrom(this.engine.stopStream().pipe(timeout(EXIT_RELEASE_TIMEOUT_MS)));
-    } catch {
-      /* engine offline or slow — it starts again when the TV next opens */
-    }
+    await this.stopRemoteStream();
     void this.router.navigate(['/scanner', this.eventId]);
   }
 
   @HostListener('window:pagehide')
   onPageHide(): void {
-    this.engine.stopStreamOnUnload();
+    if (this.remoteStreamRequested) this.engine.stopStreamOnUnload();
+  }
+
+  private async stopRemoteStream(): Promise<void> {
+    if (!this.remoteStreamRequested) return;
+    this.remoteStreamRequested = false;
+    try {
+      await firstValueFrom(this.engine.stopStream().pipe(timeout(EXIT_RELEASE_TIMEOUT_MS)));
+    } catch { /* The engine may already be offline. */ }
   }
 
   // The camera runs only while the TV is showing. The scanner page may still be releasing it for
@@ -544,8 +656,12 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   private async startCamera(): Promise<void> {
     const run = ++this.cameraRun;
     if (!this.cameraStream() && !(await this.openWebcam(run))) return;
+    // Runs alongside the engine and takes over whenever the TV is on the saved bundle.
+    void this.scanLocally(run);
+    if (this.matcher.localOnly()) return;
+    this.remoteStreamRequested = true;
     try {
-      await firstValueFrom(this.engine.startStream().pipe(timeout(ENGINE_TIMEOUT_MS)));
+      await firstValueFrom(this.engine.startStream(this.eventId).pipe(timeout(ENGINE_TIMEOUT_MS)));
       if (run !== this.cameraRun) return;
       this.applyScanMode(); // the engine forgets both on restart
       this.applyDetectionMode();
@@ -613,18 +729,25 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     while (run === this.cameraRun) {
       await this.waitForFrameTurn();
       if (run !== this.cameraRun) return;
+      // On the saved bundle no frames are uploaded (they're what slow venue internet chokes on).
+      if (this.localMode()) {
+        await new Promise((resolve) => setTimeout(resolve, CAMERA_IDLE_WAIT_MS));
+        continue;
+      }
       const startedAt = performance.now();
       try {
         const frame = await this.grabFrame();
-        if (frame && run === this.cameraRun) {
+        if (frame && run === this.cameraRun && !this.matcher.localOnly()) {
           const snapshot = await firstValueFrom(
             this.engine.sendFrame(frame).pipe(timeout(FRAME_TIMEOUT_MS)),
           );
           if (run !== this.cameraRun) return;
+          if (this.localMode()) continue;
           this.onFrameAnswered(snapshot, performance.now() - startedAt);
         }
       } catch {
         // The engine restarted or the network dropped: start it again once it's reachable.
+        if (run === this.cameraRun && this.localMode()) continue;
         if (run === this.cameraRun) {
           this.faceBoxes.set([]);
           this.faceZooms.set([]);
@@ -633,6 +756,108 @@ export class FaceTvComponent implements OnInit, OnDestroy {
         return;
       }
     }
+  }
+
+  /**
+   * The TV on this device: while offline, slow or without the engine, QR passes are read here and
+   * faces recognized with ArcFace on the saved face data (only once the bundle is saved); each
+   * check-in goes through record() like the engine's.
+   */
+  private async scanLocally(run: number): Promise<void> {
+    while (run === this.cameraRun && !this.destroyed) {
+      await new Promise((resolve) => setTimeout(resolve, this.localMode() ? this.matcher.localWaitMs() : CAMERA_IDLE_WAIT_MS));
+      if (run !== this.cameraRun || !this.localMode() || !this.cameraOn()) continue;
+      try {
+        if (!this.drawFrame()) continue;
+        if (run !== this.cameraRun || !this.localMode()) continue;
+        this.faceZooms.set([]);
+        const mode = this.scanMode();
+        if (mode !== 'face') {
+          const qr = await readQr(this.frameCanvas);
+          if (run !== this.cameraRun || !this.localMode() || mode !== this.scanMode()) continue;
+          if (qr) {
+            this.faceBoxes.set([]);
+            const token = qr.trim().replace(/^REG:/i, '');
+            this.addLocal(`q${token}`, 'QR pass');
+            continue; // a QR pass takes priority, as on the engine
+          }
+        }
+        if (mode !== 'qr' && this.faceUsable() && !this.deviceFailed()) await this.recognizeLocally(run);
+        else this.faceBoxes.set([]);
+      } catch {
+        /* a bad frame: try the next one */
+      }
+    }
+  }
+
+  private async recognizeLocally(run: number): Promise<void> {
+    const { width, height } = this.frameCanvas;
+    const active = () => run === this.cameraRun && this.localMode() && this.scanMode() !== 'qr' && this.faceUsable();
+    const overlay = ([x1, y1, x2, y2]: Box, index: number, status: FaceBox['status']) =>
+      faceBox(index, status, { x1, y1, x2, y2 }, width, height);
+    let faces;
+    try {
+      faces = await this.matcher.recognizeOnDevice(this.eventId, this.frameCanvas, boxes => {
+        if (active()) this.faceBoxes.set(boxes.map((box, index) => overlay(box, index, 'identifying')));
+      });
+    } catch {
+      if (!active()) return;
+      this.faceBoxes.set([]);
+      this.deviceFailed.set(true); // "Face check-in off — use QR"
+      return;
+    }
+    if (!active()) return;
+    this.faceBoxes.set(faces.map(({ bbox, hit }, index) => overlay(bbox, index, hit ? 'matched' : 'unknown')));
+    const r = faces[0];
+    if (!r) {
+      this.confirmer.reset(); // the face left: it may be confirmed again next time
+      this.unknownStreak = 0;
+      return;
+    }
+    const steady = this.detectionMode() === 'steady';
+    const id = this.confirmer.push({ personId: r.hit?.personId ?? null, bbox: r.bbox, timeMs: performance.now() });
+    if (id) {
+      this.unknownStreak = 0;
+      this.addLocal(id, r.hit!.name);
+    } else if (!r.hit && ++this.unknownStreak >= (steady ? LOCAL_UNKNOWN_FRAMES : STEADY_FRAMES)) {
+      this.unknownStreak = 0;
+      if (this.recentlyHandled('unknown')) return;
+      const hint = await this.offline.staleHintFor(this.eventId);
+      this.waiting.update((list) => [
+        ...list,
+        {
+          sequence: --this.localSequence,
+          name: 'Not Registered For This Event',
+          photo: this.frameCanvas.toDataURL('image/jpeg', 0.8),
+          result: {
+            ...this.errorResult('Not Registered For This Event', hint ?? ''),
+            status: 'notregistered',
+          },
+        },
+      ]);
+      this.showNext();
+    }
+  }
+
+  // The same pass / person is handled once per LOCAL_REPEAT_MS.
+  private recentlyHandled(key: string): boolean {
+    const now = Date.now();
+    if ((this.localRecent.get(key) ?? 0) > now) return true;
+    this.localRecent.set(key, now + LOCAL_REPEAT_MS);
+    return false;
+  }
+
+  private addLocal(personId: string, name: string): void {
+    if (this.recentlyHandled(personId)) return;
+    const checkIn: EngineCheckIn = {
+      sequence: --this.localSequence,
+      person: { person_id: personId, name, photo_url: '' },
+      similarity: 0,
+      checked_in_at: Date.now() / 1000,
+    };
+    this.waiting.update((list) => [...list, this.toItem(checkIn)]);
+    this.showNext();
+    void this.record(checkIn).then(() => this.loadAttendees());
   }
 
   // Spaces the senders' frames at least FRAME_MIN_INTERVAL_MS apart.
@@ -644,16 +869,21 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   }
 
   // Null until the video has a picture.
-  private grabFrame(): Promise<Blob | null> {
+  private drawFrame(): boolean {
     const video = this.cameraVideo?.nativeElement;
-    if (!video || !video.videoWidth) return Promise.resolve(null);
+    if (!video || !video.videoWidth) return false;
     const canvas = this.frameCanvas;
     canvas.width = Math.min(FRAME_WIDTH, video.videoWidth);
     canvas.height = Math.round((video.videoHeight * canvas.width) / video.videoWidth);
     const context = canvas.getContext('2d')!;
     context.imageSmoothingQuality = 'high';
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', FRAME_JPEG_QUALITY));
+    return true;
+  }
+
+  private grabFrame(): Promise<Blob | null> {
+    if (!this.drawFrame()) return Promise.resolve(null);
+    return new Promise(resolve => this.frameCanvas.toBlob(resolve, 'image/jpeg', FRAME_JPEG_QUALITY));
   }
 
   private onFrameAnswered(snapshot: EngineSnapshot, roundTripMs: number): void {
@@ -666,7 +896,8 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     const marked = snapshot.tracks.filter(
       (track) => !(track.status === 'unknown' && this.announcedTracks.has(track.track_id)),
     );
-    this.faceBoxes.set(marked.map((track) => faceBox(track, snapshot)));
+    this.faceBoxes.set(marked.map(track =>
+      faceBox(track.track_id, track.status, track.bbox, snapshot.frame_width, snapshot.frame_height)));
     this.frameRoundTripMs.update((previous) => smoothed(previous, roundTripMs));
     // Two answers can report the same processed frame when the engine skipped an older one.
     const now = performance.now();
@@ -769,8 +1000,11 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     this.applyScanMode();
   }
 
+  // Faces only once the event bundle is saved in this browser (mandatory); QR always works.
   private applyScanMode(): void {
-    this.engine.setScanMode(this.scanMode()).subscribe({ error: () => {} });
+    const mode = this.faceUsable() ? this.scanMode() : 'qr';
+    if (this.matcher.localOnly()) return;
+    this.engine.setScanMode(mode).subscribe({ error: () => {} });
   }
 
   setDetectionMode(mode: EngineDetectionMode): void {
@@ -785,10 +1019,14 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   }
 
   private applyDetectionMode(): void {
+    if (this.matcher.localOnly()) return;
     this.engine.setDetectionMode(this.detectionMode()).subscribe({ error: () => {} });
   }
 
   loadGallery(): void {
+    // The saved bundle follows the same pushes (OfflineService runs one refresh at a time).
+    void this.refreshBundle();
+    if (this.matcher.localOnly()) return;
     // One reload at a time; a change that comes in mid-reload gets one more pass afterwards.
     if (this.galleryLoading) {
       this.galleryReloadQueued = true;
@@ -938,7 +1176,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
         }
         this.stopLocalCamera();
         this.cameraProblem.set(null);
-        await firstValueFrom(this.engine.stopStream().pipe(timeout(EXIT_RELEASE_TIMEOUT_MS)));
+        await this.stopRemoteStream();
       }
     } catch {
       /* engine offline or slow — it has no stream to show either way */
@@ -1028,13 +1266,35 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     }, BANNER_NOTICE_MS);
   }
 
+  // The wifi icon's measurement: the backend's attendance totals every 5 s, like the scanner.
+  // No answer (refused, down, timed out) = "Server not reachable".
+  private serverCheckBusy = false;
+  private async checkServer(): Promise<void> {
+    if (this.serverCheckBusy || !this.offline.online()) return;
+    this.serverCheckBusy = true;
+    const started = performance.now();
+    try {
+      await firstValueFrom(
+        this.api.attendanceSummary(this.eventId).pipe(timeout(SERVER_CHECK_TIMEOUT_MS)),
+      );
+      this.offline.recordResponseTime(performance.now() - started);
+    } catch {
+      this.offline.recordResponseTime(SERVER_CHECK_TIMEOUT_MS, true);
+    } finally {
+      this.serverCheckBusy = false;
+    }
+  }
+
   private async poll(): Promise<void> {
-    if (this.isPolling) return;
+    if (this.matcher.localOnly() || this.isPolling) return;
     this.isPolling = true;
     try {
+      // The engine's poll says only whether the engine answers; the wifi icon follows the
+      // backend (checkServer).
       const data = await firstValueFrom(
         this.engine.checkIns(this.lastSequence).pipe(timeout(ENGINE_TIMEOUT_MS)),
       );
+      if (this.matcher.localOnly() || this.destroyed) return;
       this.engineOnline.set(true);
       const isFirstLoad = this.sessionId === null;
       if (data.session_id !== this.sessionId) {
@@ -1053,9 +1313,10 @@ export class FaceTvComponent implements OnInit, OnDestroy {
       this.displaySeconds.set(data.display_seconds);
       this.lastSequence = data.last_sequence;
       const replayAfter = Date.now() / 1000 - REPLAY_RECENT_SECONDS;
-      const fresh = this.cameraOn()
+      const fresh = this.cameraOn() && !this.skipEngineBacklog
         ? data.check_ins.filter((c) => !isFirstLoad || c.checked_in_at >= replayAfter)
         : [];
+      this.skipEngineBacklog = false;
       // People join the queue right away, in the order they were recognized; the backend's answers
       // fill in as they arrive, without holding up the next poll.
       if (fresh.length) {
@@ -1086,16 +1347,21 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   /** Record the check-in in the backend; its answer decides what the TV shows. */
   private async record(checkIn: EngineCheckIn): Promise<void> {
     const { person } = checkIn;
-    let result: CheckInResult;
+    let result: TvResult;
+    // Offline or slow with a bundle saved: record it here and queue it (no double queueing: the
+    // bundle already marks someone checked in here).
+    const local = !!this.bundle && this.offline.preferBundle();
     try {
+      if (local) throw new Error('use the bundle');
+      const started = performance.now();
       result = await firstValueFrom(
         this.checkInRequest(person.person_id).pipe(timeout(CHECK_IN_TIMEOUT_MS)),
       );
+      this.offline.recordResponseTime(performance.now() - started);
     } catch {
-      result = this.errorResult(
-        person.name,
-        'Could not record this check-in. Please see the registration desk.',
-      );
+      result =
+        (await this.localCheckIn(person.person_id)) ??
+        this.errorResult(person.name, 'Could not record this check-in. Please see the registration desk.');
     }
     const answered = (item: TvItem): TvItem =>
       item.sequence === checkIn.sequence
@@ -1111,6 +1377,24 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     if (current?.sequence === checkIn.sequence) {
       this.current.set(answered(current));
       this.startDisplayTimer();
+    }
+  }
+
+  // The check-in from the saved bundle, queued for sync; null when nothing is saved.
+  private async localCheckIn(personId: string): Promise<TvResult | null> {
+    if (!this.bundle) return null;
+    let token = personId.slice(1);
+    if (personId.startsWith('u')) {
+      const found = this.offline.resolveFaceToken(this.bundle, Number(token));
+      if (!found) return null;
+      token = found;
+    }
+    try {
+      const r = await this.offline.localCheckIn(this.eventId, token, { verify: this.verifyOnly() });
+      this.bundle = (await this.offline.getBundle(this.eventId)) ?? this.bundle;
+      return { ...r, queued: r.status === 'valid' };
+    } catch {
+      return null;
     }
   }
 
@@ -1153,6 +1437,14 @@ export class FaceTvComponent implements OnInit, OnDestroy {
       photoUrl: null,
       sessionTitle: null,
     };
+  }
+
+  // "5 min ago", "2 h ago": how old the saved event data is.
+  formatAge(iso: string): string {
+    const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    return `${Math.round(minutes / 60)} h ago`;
   }
 
   private formatTime(date: Date): string {

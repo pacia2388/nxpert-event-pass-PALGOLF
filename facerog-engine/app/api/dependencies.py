@@ -10,9 +10,8 @@ from app.ml.face_analyzer import FaceAnalyzer
 from app.ml.onnx_session import create_session
 from app.ml.tracker import TrackerConfig
 from app.repositories.backend_gallery import BackendGalleryClient, GallerySource
-from app.repositories.face_repository import FaceRepository
+from app.repositories.event_galleries import EventGalleries
 from app.repositories.local_gallery import LocalGalleryStore
-from app.repositories.vector_index import InMemoryVectorIndex
 from app.services.check_in_service import CheckInService
 from app.services.enrollment_service import EnrollmentService
 from app.services.recognition_service import RecognitionService
@@ -69,12 +68,10 @@ def wire_services(
     execution_providers: tuple[str, ...] = (),
 ) -> ServiceContainer:
     """Build services around already-constructed analyzers (also used by tests with fakes)."""
-    repository = FaceRepository()
-    vector_index = InMemoryVectorIndex(still_analyzer.embedding_model)
+    galleries = EventGalleries(still_analyzer.embedding_model)
     recognition_service = RecognitionService(
         still_analyzer,
-        repository,
-        vector_index,
+        galleries,
         match_threshold=settings.match_threshold,
         top_k=settings.top_k,
         angled_face_threshold_degrees=settings.angled_face_threshold_degrees,
@@ -95,7 +92,7 @@ def wire_services(
     return ServiceContainer(
         settings=settings,
         enrollment_service=EnrollmentService(
-            still_analyzer, repository, vector_index, gallery_source, LocalGalleryStore(settings.dataset_dir)
+            still_analyzer, galleries, gallery_source, LocalGalleryStore(settings.dataset_dir)
         ),
         recognition_service=recognition_service,
         tracking_service=tracking_service,

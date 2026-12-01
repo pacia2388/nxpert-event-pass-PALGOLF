@@ -21,6 +21,16 @@ def test_save_then_load_returns_the_person_and_templates(tmp_path: Path) -> None
     assert (tmp_path / "event_2" / "u1" / "profile.jpg").read_bytes() == b"photo-bytes"
 
 
+def test_person_without_photo_is_stored_with_its_hash(tmp_path: Path) -> None:
+    store = LocalGalleryStore(tmp_path)
+    person = GalleryPerson("u1", "Juan Dela Cruz", b"", "", "3f9a1c2b")
+    store.save(2, person, EMBEDDINGS, MODEL)
+
+    [stored] = store.load(2, MODEL)
+
+    assert stored.person == person
+
+
 def test_events_are_kept_apart(tmp_path: Path) -> None:
     store = LocalGalleryStore(tmp_path)
     store.save(2, PERSON, EMBEDDINGS, MODEL)

@@ -1,5 +1,7 @@
+import { FaceDataNotices } from '../../core/face-data-notices';
 import {
   Component,
+  DestroyRef,
   ElementRef,
   OnDestroy,
   OnInit,
@@ -8,7 +10,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { NgTemplateOutlet } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom, timeout } from 'rxjs';
@@ -27,17 +29,16 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RealtimeService } from '../../core/realtime.service';
 import { ApiService } from '../../core/api.service';
 import { CAMERA_FAILURE_MESSAGES, cameraFailure } from '../../core/camera-failure';
-import { FaceSample, FaceService } from '../../core/face.service';
 import { OfflineService } from '../../core/offline.service';
+import { CheckInFaceMatcher, FaceHit } from '../../core/checkin-face-matcher.service';
 import { BeepService } from '../../core/beep.service';
+import { BundleButtonsComponent } from '../../shared/bundle-buttons';
 import { openScreenDisplay } from './screen-display-dialog';
 import {
   CheckInOptions,
   CheckInResult,
-  FaceDescriptorDto,
   MealStubScanResult,
   OfflineBundle,
-  RegistrationFace,
   SessionDto,
 } from '../../core/models';
 
@@ -45,24 +46,16 @@ type ScanMode = 'camera' | 'barcode' | 'face' | 'auto';
 // What a scan does: record attendance (check-in) or redeem the sub-event's meal stubs.
 type ScanAction = 'checkin' | 'meal';
 
-// Max descriptor distance to accept a face match (lower = stricter). ~0.5 is a good default.
-const FACE_MATCH_THRESHOLD = 0.45;
-// Reject a match when the runner-up (a different person) is nearly as close — the face is
-// ambiguous, not a confident identification.
-const FACE_AMBIGUITY_MARGIN = 0.07;
+// The saved bundle is refreshed (changes only) after a registration / attendance push (debounced,
+// so a bulk confirm is one refresh), on page open, after a hub reconnect, and as a safety net.
+const BUNDLE_REFRESH_DEBOUNCE_MS = 2000;
+const BUNDLE_REFRESH_EVERY_MS = 15 * 60 * 1000;
 // The same person must be the confident match on this many consecutive good frames before a
 // check-in happens (one noisy frame can't check anyone in). Auto mode watches the QR camera,
 // where faces are often small or angled, so it asks for more.
 const FACE_CONFIRM_FRAMES = { face: 2, auto: 3 } as const;
 // Frames further apart than this don't count as consecutive.
 const FACE_CONFIRM_WINDOW_MS = 2500;
-// Minimum face quality to even try matching: detector confidence, face width (px and share of
-// the frame), and how squarely it faces the camera.
-const FACE_MIN_SCORE = 0.6;
-const FACE_MIN_WIDTH_PX = 80;
-const FACE_MIN_WIDTH_RATIO = 0.1;
-const FACE_MAX_YAW = 0.3;
-const FACE_MAX_ROLL = 15;
 const FACE_CHECK_INTERVAL_MS = 600;
 // Camera preview frame rate (ideal, not required, so cameras that can't do it still open).
 const CAMERA_FPS = 30;
@@ -144,6 +137,7 @@ const SUCCESS_STATES = new Set<BannerState>([
 @Component({
   selector: 'app-scanner',
   imports: [
+    DatePipe,
     NgTemplateOutlet,
     FormsModule,
     RouterLink,
@@ -156,6 +150,7 @@ const SUCCESS_STATES = new Set<BannerState>([
     MatProgressSpinnerModule,
     MatSelectModule,
     MatSlideToggleModule,
+    BundleButtonsComponent,
   ],
   templateUrl: './scanner.html',
   styleUrl: './scanner.scss',
@@ -163,8 +158,8 @@ const SUCCESS_STATES = new Set<BannerState>([
 export class ScannerComponent implements OnInit, OnDestroy {
   private api = inject(ApiService);
   private route = inject(ActivatedRoute);
-  private face = inject(FaceService);
   protected offline = inject(OfflineService);
+  protected matcher = inject(CheckInFaceMatcher);
   protected beeper = inject(BeepService);
   private dialog = inject(MatDialog);
   private realtime = inject(RealtimeService);
@@ -176,7 +171,11 @@ export class ScannerComponent implements OnInit, OnDestroy {
   // Cached offline data for this event (members, registrations). Loaded on init when online,
   // and used to check people in without a network at the venue.
   private bundle: OfflineBundle | null = null;
+  // When the saved bundle was made (its age is shown; the late-registrant hint quotes it).
+  readonly bundleAt = signal<string | null>(null);
   syncMsg = signal<string | null>(null);
+  private bundleRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private bundleRefreshEvery: ReturnType<typeof setInterval> | null = null;
 
   // The event this scanner session is for (its title + welcome greeting).
   eventId = 0;
@@ -204,13 +203,13 @@ export class ScannerComponent implements OnInit, OnDestroy {
   // ---- Facial recognition state ----
   @ViewChild('faceVideo') private faceVideo?: ElementRef<HTMLVideoElement>;
   private faceStream: MediaStream | null = null;
-  private faceTimer: ReturnType<typeof setInterval> | null = null;
+  private faceTimer: ReturnType<typeof setTimeout> | null = null;
+  private faceRun = 0;
   private faceBusy = false;
+  faceHint = signal('Watching for faces…');
   // Identity seen on recent good frames, confirmed once it repeats FACE_CONFIRM_FRAMES times.
   // key = "u:{userId}" / "g:{token}" for a match, "none" for an unknown face (face mode).
   private faceCandidate: { key: string; hits: number; at: number } | null = null;
-  private enrolled: FaceDescriptorDto[] = []; // user master faces → userId
-  private guestFaces: RegistrationFace[] = []; // this event's guest faces → registration token
   faceLoading = signal(false);
   faceReady = signal(false);
   faceError = signal<string | null>(null);
@@ -290,39 +289,44 @@ export class ScannerComponent implements OnInit, OnDestroy {
     if (!online) this.countSyncState.set('offline');
     if (online && this.eventId) this.requestAttendanceRefresh();
   });
+  // Back online, or the hub reconnected (pushes may have been missed): refresh the saved bundle.
+  private watchBundleConnection = effect(() => {
+    if (this.offline.online() && this.realtime.connected() && this.eventId)
+      this.scheduleBundleRefresh();
+  });
 
   constructor() {
+    inject(FaceDataNotices).watch(this.route, inject(DestroyRef));
+    this.realtime.faceGalleryChanged$.pipe(takeUntilDestroyed()).subscribe(n => {
+      if (n.eventId !== this.eventId) return;
+      this.scheduleBundleRefresh();
+    });
     this.realtime.verifyOnlyChanged$.pipe(takeUntilDestroyed()).subscribe((n) => {
       if (n.eventId !== this.eventId || n.enabled === this.verifyOnly()) return;
       this.verifyOnly.set(n.enabled);
       if (n.enabled) this.verifiedCount.set(0);
     });
     // Any committed attendance change for this event (from any device) refreshes the totals.
+    // Any committed attendance change for this event (from any device) refreshes the totals, and
+    // the saved bundle so late registrants / confirmations are known if the connection drops.
     this.realtime.attendeesChanged$.pipe(takeUntilDestroyed()).subscribe((n) => {
-      if (n.eventId === this.eventId) this.requestAttendanceRefresh();
+      if (n.eventId !== this.eventId) return;
+      this.requestAttendanceRefresh();
+      this.scheduleBundleRefresh();
     });
   }
 
   ngOnInit(): void {
     this.eventId = +(this.route.snapshot.paramMap.get('eventId') ?? 0);
+    this.matcher.selectEvent(this.eventId);
     if (this.eventId) {
       // Reconcile missed pushes (and other API instances without a SignalR backplane).
       this.countPollTimer = setInterval(() => this.requestAttendanceRefresh(), 5000);
       void this.refreshAttendanceCounts();
-      this.api.getEvent(this.eventId).subscribe({
-        next: (e) => {
-          this.eventTitle.set(e.title);
-          this.eventWelcome.set(e.welcomeMessage);
-          this.eventBanner.set(e.bannerImage);
-          this.sessions.set(e.sessions ?? []);
-          this.verifyOnly.set(e.verifyOnly);
-          this.restoreSession();
-        },
-        error: () => {},
-      });
-      // Download + cache the offline bundle for this event so check-in keeps working with no
-      // network. Falls back to any previously cached copy when offline.
+      // The event (title, banner, sub-events, verify-only) comes from the saved bundle, refreshed
+      // with changes only; the server is asked directly only when nothing is saved yet.
       void this.loadBundle();
+      this.bundleRefreshEvery = setInterval(() => this.scheduleBundleRefresh(), BUNDLE_REFRESH_EVERY_MS);
       // Flush anything queued from a previous offline session.
       if (this.offline.online() && this.offline.pending() > 0) void this.syncNow();
     }
@@ -364,12 +368,81 @@ export class ScannerComponent implements OnInit, OnDestroy {
     }, CAMERA_RETRY_MS);
   }
 
+  // Page open: show the saved copy at once (works offline), then bring it up to date.
   private async loadBundle(): Promise<void> {
-    try {
-      this.bundle = await this.offline.refreshBundle(this.eventId);
-    } catch {
-      this.bundle = null;
-    }
+    this.applyBundle(await this.offline.getBundle(this.eventId).catch(() => null));
+    await this.matcher.refresh(this.eventId);
+    await this.refreshBundleNow();
+    if (!this.bundle && this.offline.online()) this.loadEventFromServer();
+  }
+
+  // No saved bundle (e.g. the server refused it): the page still needs the event's details.
+  private loadEventFromServer(): void {
+    this.api.getEvent(this.eventId).subscribe({
+      next: (e) => {
+        if (this.bundle) return;
+        this.eventTitle.set(e.title);
+        this.eventWelcome.set(e.welcomeMessage);
+        this.eventBanner.set(e.bannerImage);
+        this.sessions.set(e.sessions ?? []);
+        this.verifyOnly.set(e.verifyOnly);
+        this.restoreSession();
+      },
+      error: () => {},
+    });
+  }
+
+  private applyBundle(b: OfflineBundle | null): void {
+    this.bundle = b;
+    this.bundleAt.set(b?.generatedAt ?? null);
+    if (!b) return;
+    const e = b.event;
+    this.eventTitle.set(e.title);
+    this.eventWelcome.set(e.welcomeMessage);
+    this.eventBanner.set(e.bannerImage);
+    this.verifyOnly.set(!!e.verifyOnly);
+    // The sub-event picker needs only id / title / dates.
+    this.sessions.set(
+      b.sessions.map((s) => ({
+        ...s,
+        description: null,
+        registeredCount: 0,
+        checkedInCount: 0,
+        isFull: false,
+        posterImage: null,
+        meals: [],
+      })),
+    );
+    this.restoreSession();
+  }
+
+  // Debounced: a bulk confirm or CSV import is one refresh (OfflineService runs one at a time).
+  private scheduleBundleRefresh(): void {
+    if (this.countsDestroyed || !this.eventId) return;
+    if (this.bundleRefreshTimer) clearTimeout(this.bundleRefreshTimer);
+    this.bundleRefreshTimer = setTimeout(() => {
+      this.bundleRefreshTimer = null;
+      void this.refreshBundleNow();
+    }, BUNDLE_REFRESH_DEBOUNCE_MS);
+  }
+
+  private async refreshBundleNow(): Promise<void> {
+    const b = await this.offline.refreshBundle(this.eventId);
+    if (this.countsDestroyed) return;
+    if (b) this.applyBundle(b);
+    await this.matcher.refresh(this.eventId);
+  }
+
+  // A download or import on this browser (event page or here): re-read what is saved.
+  async onBundleChanged(): Promise<void> {
+    this.applyBundle(await this.offline.getBundle(this.eventId).catch(() => null));
+    this.faceCandidate = null;
+    await this.matcher.refresh(this.eventId);
+  }
+
+  private flashSyncMsg(msg: string): void {
+    this.syncMsg.set(msg);
+    setTimeout(() => this.syncMsg.set(null), 5000);
   }
 
   // Debounced: a burst of pushes / scans triggers one summary request.
@@ -394,10 +467,15 @@ export class ScannerComponent implements OnInit, OnDestroy {
       return;
     }
     this.countRequestBusy = true;
+    const started = performance.now();
+    let answered = false;
     try {
+      // This 5-second poll doubles as the connection speed check for the status pill.
       const summary = await firstValueFrom(
         this.api.attendanceSummary(this.eventId).pipe(timeout(5000)),
       );
+      answered = true;
+      this.offline.recordResponseTime(performance.now() - started);
       if (this.countsDestroyed) return;
       if (
         summary.eventId !== this.eventId ||
@@ -412,6 +490,8 @@ export class ScannerComponent implements OnInit, OnDestroy {
       this.countsReady.set(true);
       this.countSyncState.set(this.offline.online() ? 'live' : 'offline');
     } catch {
+      // No answer counts as the slowest possible response.
+      if (!answered && this.offline.online()) this.offline.recordResponseTime(5000, true);
       if (!this.countsDestroyed)
         this.countSyncState.set(this.offline.online() ? 'stale' : 'offline');
     } finally {
@@ -427,6 +507,9 @@ export class ScannerComponent implements OnInit, OnDestroy {
     this.countsDestroyed = true;
     if (this.countRefreshTimer) clearTimeout(this.countRefreshTimer);
     if (this.countPollTimer) clearInterval(this.countPollTimer);
+    if (this.bundleRefreshTimer) clearTimeout(this.bundleRefreshTimer);
+    if (this.bundleRefreshEvery) clearInterval(this.bundleRefreshEvery);
+    this.matcher.release();
     if (this.resumeTimer) clearTimeout(this.resumeTimer);
     if (this.resizeTimer) clearTimeout(this.resizeTimer);
     if (this.cameraRetryTimer) clearTimeout(this.cameraRetryTimer);
@@ -448,7 +531,10 @@ export class ScannerComponent implements OnInit, OnDestroy {
         {
           fps: CAMERA_FPS,
           // Ask the camera itself for 30 fps; otherwise many devices default to a choppy stream.
-          videoConstraints: { facingMode: this.qrFacing(), frameRate: { ideal: CAMERA_FPS } },
+          videoConstraints: {
+            facingMode: this.qrFacing(), frameRate: { ideal: CAMERA_FPS },
+            ...(this.mode() === 'auto' ? { width: { ideal: 960 }, height: { ideal: 540 } } : {}),
+          },
           // Adaptive scan box: sized to the actual viewfinder so it stays valid whether the
           // preview is Small, Medium or Large.
           qrbox: (vw: number, vh: number) => {
@@ -638,6 +724,13 @@ export class ScannerComponent implements OnInit, OnDestroy {
   // ---- Input source switching (camera <-> barcode scanner) ----
   async setMode(m: ScanMode): Promise<void> {
     if (m === this.mode()) return;
+    // Face check-in needs the event bundle saved in this browser (both paths); QR never does.
+    if ((m === 'face' || m === 'auto') && !(await this.matcher.refresh(this.eventId)).usable) {
+      this.flashSyncMsg(
+        'Download the event bundle on the event page to start face check-in. QR scanning works meanwhile.',
+      );
+      return;
+    }
     await this.stop(); // stop QR camera
     this.stopFace(); // stop face camera
     this.mode.set(m);
@@ -650,7 +743,7 @@ export class ScannerComponent implements OnInit, OnDestroy {
       // QR camera + face detection on the same stream.
       setTimeout(() => {
         void this.start();
-        void this.startAutoFace();
+        this.startAutoFace();
       }, 0);
     } else if (m === 'barcode') {
       this.focusBarcode();
@@ -659,57 +752,38 @@ export class ScannerComponent implements OnInit, OnDestroy {
     }
   }
 
-  // Load the face-match sets (user master + this event's guest faces), online or from the bundle.
-  private async loadFaceData(): Promise<void> {
-    if (this.enrolled.length > 0 || this.guestFaces.length > 0) return;
-    if (this.offline.online()) {
-      try {
-        this.enrolled = await firstValueFrom(this.api.faceDescriptors());
-      } catch {
-        this.enrolled = this.enrolledFromBundle();
-      }
-      // Guests who added a face during public registration (event-scoped, token-based).
-      try {
-        this.guestFaces = await firstValueFrom(this.api.eventGuestFaceDescriptors(this.eventId));
-      } catch {
-        this.guestFaces = this.guestFacesFromBundle();
-      }
-    } else {
-      this.enrolled = this.enrolledFromBundle();
-      this.guestFaces = this.guestFacesFromBundle();
-    }
-  }
-
   // ---- Facial recognition mode (dedicated) ----
   async startFace(): Promise<void> {
+    if (this.countsDestroyed || this.mode() !== 'face') return;
+    const run = ++this.faceRun;
     this.faceError.set(null);
     this.faceReady.set(false);
     this.faceLoading.set(true);
     try {
-      await this.face.ensureLoaded();
-      await this.loadFaceData();
-      this.faceStream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: this.faceFacing(),
-          width: { ideal: 640 },
-          height: { ideal: 480 },
+          width: { ideal: 960 },
+          height: { ideal: 540 },
           frameRate: { ideal: CAMERA_FPS },
         },
         audio: false,
       });
+      if (run !== this.faceRun) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      this.faceStream = stream;
       const v = this.faceVideo!.nativeElement;
       v.srcObject = this.faceStream;
       await v.play();
+      if (run !== this.faceRun) return;
       this.faceLoading.set(false);
-      this.faceReady.set(true);
       void this.detectCameras();
-      if (this.enrolled.length === 0 && this.guestFaces.length === 0) {
-        this.faceError.set(
-          'No registered faces yet — register a face in Users, or have guests add one at sign-up.',
-        );
-      }
-      this.faceTimer = setInterval(() => this.detectFace(), FACE_CHECK_INTERVAL_MS);
+      this.startFaceLoop();
     } catch (err) {
+      if (run !== this.faceRun) return;
+      this.stopFace();
       this.faceLoading.set(false);
       const failure = cameraFailure(err);
       this.faceError.set(
@@ -721,22 +795,30 @@ export class ScannerComponent implements OnInit, OnDestroy {
     }
   }
 
-  // ---- Auto mode: QR + face on the SAME camera (the QR camera's video), QR taking priority ----
-  // Reuses the html5-qrcode camera stream; face detection runs on its <video> on a throttle and
-  // never opens a second camera. Degrades to QR-only if the face models/data can't load.
-  async startAutoFace(): Promise<void> {
+  // Auto shares the QR camera. Both modes use the ArcFace detector directly.
+  private startAutoFace(): void {
+    if (this.countsDestroyed || this.mode() !== 'auto') return;
     this.faceError.set(null);
-    this.faceReady.set(false);
-    try {
-      await this.face.ensureLoaded();
-      await this.loadFaceData();
-      this.faceReady.set(true); // detectFace reads the QR camera's video element in auto mode
-      if (this.faceTimer) clearInterval(this.faceTimer);
-      this.faceTimer = setInterval(() => this.detectFace(), FACE_CHECK_INTERVAL_MS);
-    } catch {
-      // Face couldn't initialize — auto keeps working as QR-only.
-      this.faceReady.set(false);
-    }
+    this.startFaceLoop();
+  }
+
+  private startFaceLoop(): void {
+    this.faceReady.set(true);
+    this.faceHint.set('Watching for faces…');
+    if (this.faceTimer) clearTimeout(this.faceTimer);
+    const run = this.faceRun;
+    const local = () => this.matcher.localOnly() || this.matcher.state() === 'device';
+    const tick = async () => {
+      const started = performance.now();
+      await this.detectFace();
+      if (run !== this.faceRun || !this.faceReady()) return;
+      // Local inference rests after each frame. Server scans retain their start-to-start cadence.
+      const elapsed = performance.now() - started;
+      const delay = local() ? this.matcher.localWaitMs()
+        : Math.max(1, Math.ceil(elapsed / FACE_CHECK_INTERVAL_MS)) * FACE_CHECK_INTERVAL_MS - elapsed;
+      this.faceTimer = setTimeout(tick, delay);
+    };
+    this.faceTimer = setTimeout(tick, local() ? this.matcher.localWaitMs() : FACE_CHECK_INTERVAL_MS);
   }
 
   // The video element face detection reads from: the QR camera's own <video> in auto mode,
@@ -748,25 +830,12 @@ export class ScannerComponent implements OnInit, OnDestroy {
     return this.faceVideo?.nativeElement ?? null;
   }
 
-  // Build the face-match set from the cached bundle (members registered for this event who have
-  // an enrolled face). Used when there's no network to fetch the live descriptor list.
-  private enrolledFromBundle(): FaceDescriptorDto[] {
-    return (this.bundle?.members ?? [])
-      .filter((m) => m.face && m.face.length > 0)
-      .map((m) => ({ userId: m.userId, fullName: m.fullName, descriptor: m.face! }));
-  }
-
-  // Guest faces from the cached bundle (guest registrations with a captured face), for offline
-  // face check-in of guests. Each maps to a registration token.
-  private guestFacesFromBundle(): RegistrationFace[] {
-    return (this.bundle?.registrations ?? [])
-      .filter((r) => r.userId == null && r.face && r.face.length > 0)
-      .map((r) => ({ token: r.token, name: r.guestName ?? 'Guest', descriptor: r.face! }));
-  }
-
-  // A face was seen but doesn't match anyone in the user master → "Face not registered".
-  private showNoMatch(): void {
-    this.setResult('nomatch', { message: 'This face is not registered in the system.' });
+  // A face was seen but matches no one. On the saved bundle the person may have registered after
+  // it was made, so the hint sends them to the desk instead of calling the face unknown.
+  private async showNoMatch(onBundle: boolean, t: number): Promise<void> {
+    const hint = onBundle ? await this.offline.staleHintFor(this.eventId) : null;
+    if (!this.isCurrent(t)) return;
+    this.setResult('nomatch', { message: hint ?? 'This face is not registered in the system.' });
     this.scheduleResume();
   }
 
@@ -781,8 +850,10 @@ export class ScannerComponent implements OnInit, OnDestroy {
   }
 
   stopFace(): void {
+    this.faceRun++;
+    this.faceLoading.set(false);
     if (this.faceTimer) {
-      clearInterval(this.faceTimer);
+      clearTimeout(this.faceTimer);
       this.faceTimer = null;
     }
     this.faceStream?.getTracks().forEach((t) => t.stop());
@@ -798,111 +869,65 @@ export class ScannerComponent implements OnInit, OnDestroy {
     if (this.busy || this.banner() !== 'idle') return;
     const video = this.faceSourceVideo();
     if (!video || video.readyState < 2) return; // camera not delivering frames yet
+    const run = this.faceRun;
+    const attempt = this.attempt;
+    const camera = this.cameraAttempt;
     this.faceBusy = true;
     try {
-      const sample = await this.face.detect(video);
-      // Detecting takes a moment; a QR scan may have been accepted meanwhile. QR wins.
-      if (this.busy || this.banner() !== 'idle') {
-        this.faceBusy = false;
+      const r = await this.matcher.recognize(this.eventId, video);
+      if (run !== this.faceRun) return;
+      if (camera !== this.cameraAttempt || !this.isCurrent(attempt) || this.busy || this.banner() !== 'idle') {
+        this.faceCandidate = null;
         return;
       }
-      if (!sample) {
-        this.faceCandidate = null; // nobody in frame — any streak is broken
-        this.faceBusy = false;
+      if (!r.face) {
+        this.faceHint.set(r.path === 'off' ? this.matcher.label() : 'Watching for faces…');
+        this.faceCandidate = null;
         return;
       }
-      if (this.enrolled.length === 0 && this.guestFaces.length === 0) {
-        this.faceBusy = false;
-        return; // nothing to match against (an error is already shown)
-      }
-      // Too small, too blurry or turned away: its descriptor isn't trustworthy. Skip the frame
-      // without breaking the streak — the person may simply be moving into position.
-      if (!this.goodFaceSample(sample)) {
-        this.faceBusy = false;
-        return;
-      }
-
-      const match = this.bestFaceMatch(sample.descriptor);
+      this.faceHint.set(r.hit ? 'Face detected — confirming match…' : 'Face detected — no match yet');
+      const match = r.hit ? this.matchOf(r.hit) : null;
       const key = match ? match.key : 'none';
       const required = FACE_CONFIRM_FRAMES[this.mode() === 'auto' ? 'auto' : 'face'];
       if (!this.confirmFace(key, required)) {
-        this.faceBusy = false; // not confirmed yet — keep watching
         return;
       }
 
       if (match) {
         const t = this.accept([match.key]);
         if (t === null) {
-          this.faceBusy = false;
           return; // same person still in frame since their last result — don't re-check
         }
         this.faceCandidate = null;
         this.beeper.beep(); // face recognized
-        // faceBusy stays true until the result banner clears (scheduleResume).
-        if (match.user) void this.checkInFace(match.user.userId, match.user.fullName, t);
-        else void this.checkInGuestFace(match.guest!.token, t);
-      } else if (this.mode() === 'auto') {
-        // Auto mode is QR-first: an unrecognized face shouldn't interrupt scanning — keep watching.
-        this.faceBusy = false;
-      } else if (this.accept(['f:none']) !== null) {
+        if (match.userId != null) void this.checkInFace(match.userId, match.name, t);
+        else void this.checkInGuestFace(match.token!, t);
+      } else if (this.mode() === 'face') {
         // Dedicated face mode: a face that matches no one is reported — once, not on every
         // detection while that unknown face stays in front of the camera.
-        this.faceCandidate = null;
-        this.showNoMatch();
-      } else {
-        this.faceBusy = false;
+        const t = this.accept(['f:none']);
+        if (t !== null) {
+          this.faceCandidate = null;
+          void this.showNoMatch(r.path === 'device', t);
+        }
       }
     } catch {
-      this.faceBusy = false;
+      if (run === this.faceRun) {
+        this.faceCandidate = null;
+        this.faceHint.set('Could not read this frame — retrying…');
+      }
+    } finally {
+      if (run === this.faceRun) this.faceBusy = false;
     }
   }
 
-  // Only clear, reasonably sized, front-facing faces are matched.
-  private goodFaceSample(s: FaceSample): boolean {
-    if (s.score < FACE_MIN_SCORE) return false;
-    if (s.box.width < FACE_MIN_WIDTH_PX || s.box.width / s.imageWidth < FACE_MIN_WIDTH_RATIO)
-      return false;
-    const pose = this.face.pose(s);
-    return !pose || (Math.abs(pose.yaw) <= FACE_MAX_YAW && pose.roll <= FACE_MAX_ROLL);
-  }
-
-  // Nearest enrolled identity (user master → userId, or this event's guests → token), or null
-  // when nobody is close enough or the nearest is too close to call against a different person.
-  private bestFaceMatch(
-    desc: ArrayLike<number>,
-  ): { key: string; user: FaceDescriptorDto | null; guest: RegistrationFace | null } | null {
-    type Cand = {
-      key: string;
-      name: string;
-      d: number;
-      user: FaceDescriptorDto | null;
-      guest: RegistrationFace | null;
-    };
-    const cands: Cand[] = [
-      ...this.enrolled.map((u) => ({
-        key: `u:${u.userId}`,
-        name: u.fullName,
-        d: this.face.distance(desc, u.descriptor),
-        user: u,
-        guest: null,
-      })),
-      ...this.guestFaces.map((g) => ({
-        key: `g:${g.token}`,
-        name: g.name,
-        d: this.face.distance(desc, g.descriptor),
-        user: null,
-        guest: g,
-      })),
-    ].sort((a, b) => a.d - b.d);
-
-    const best = cands[0];
-    if (!best || best.d > FACE_MATCH_THRESHOLD) return null;
-    // Runner-up = the closest *different* person (the same person may be enrolled both as a
-    // member and as a guest under the same name — that's not ambiguity).
-    const norm = (n: string) => n.trim().toLowerCase();
-    const runnerUp = cands.find((c) => c.key !== best.key && norm(c.name) !== norm(best.name));
-    if (runnerUp && runnerUp.d - best.d < FACE_AMBIGUITY_MARGIN) return null;
-    return { key: best.key, user: best.user, guest: best.guest };
+  // The engine's person id → the check-in call: "u{userId}" (member) or "g{token}" (guest).
+  private matchOf(hit: FaceHit): { key: string; name: string; userId?: number; token?: string } | null {
+    const id = hit.personId.slice(1);
+    if (hit.personId.startsWith('u') && Number(id) > 0)
+      return { key: `u:${id}`, name: hit.name, userId: Number(id) };
+    if (hit.personId.startsWith('g') && id) return { key: `g:${id}`, name: hit.name, token: id };
+    return null;
   }
 
   // Count consecutive good frames agreeing on the same identity; true once `required` is reached.
@@ -947,18 +972,45 @@ export class ScannerComponent implements OnInit, OnDestroy {
   }
 
   // Shared check-in for both the camera and the barcode scanner. Uses the server when online and
-  // falls back to the cached offline bundle (queuing the check-in for later sync) otherwise.
+  // falls back to the cached local bundle (queuing the check-in for later sync) otherwise.
   private async check(token: string, t: number): Promise<void> {
     // Meal-stub redemption path (token-based, online only).
     if (this.scanAction() === 'meal') {
       await this.redeemMeal(token, t);
       return;
     }
+    await this.checkToken(token, t);
+  }
+
+  /**
+   * Offline or slow with a bundle saved: check in from the bundle and queue it (it syncs in the
+   * background). Otherwise the server, which also times each answer for the connection pill.
+   */
+  private useBundle(): boolean {
+    return !!this.bundle && this.offline.preferBundle();
+  }
+
+  private async serverCheckIn(call: () => Promise<CheckInResult>): Promise<CheckInResult> {
+    const started = performance.now();
+    try {
+      const r = await call();
+      this.offline.recordResponseTime(performance.now() - started);
+      return r;
+    } catch (err) {
+      // An HTTP error status is still an answer; no status (0) = the server didn't answer.
+      const status = (err as { status?: number }).status;
+      this.offline.recordResponseTime(performance.now() - started, !status);
+      throw err;
+    }
+  }
+
+  // A pass token (QR, barcode or a recognized guest's face).
+  private async checkToken(token: string, t: number): Promise<void> {
     const opts = this.checkOptions();
     try {
-      const res = this.offline.online()
-        ? await firstValueFrom(this.api.checkIn(token, opts))
-        : await this.offline.localCheckIn(this.eventId, token, opts);
+      const res = this.useBundle() || !this.offline.online()
+        ? await this.offline.localCheckIn(this.eventId, token, opts)
+        : await this.serverCheckIn(() => firstValueFrom(this.api.checkIn(token, opts)));
       if (this.isCurrent(t)) this.showResult(res);
     } catch {
       // Online request failed (e.g. network dropped mid-scan) → try the local bundle.
@@ -1013,13 +1065,15 @@ export class ScannerComponent implements OnInit, OnDestroy {
   // but simply not registered for it — reported with their name, not as an unknown face.
   private async checkInFace(userId: number, name: string, t: number): Promise<void> {
     const opts = this.checkOptions();
-    if (this.offline.online()) {
+    if (this.offline.online() && !this.useBundle()) {
       try {
-        const res = await firstValueFrom(
-          this.api.checkInUser(this.eventId, userId, {
-            sessionId: opts.sessionId,
-            verify: opts.verify,
-          }),
+        const res = await this.serverCheckIn(() =>
+          firstValueFrom(
+            this.api.checkInUser(this.eventId, userId, {
+              sessionId: opts.sessionId,
+              verify: opts.verify,
+            }),
+          ),
         );
         if (!this.isCurrent(t)) return;
         if (res.status === 'invalid') {
@@ -1029,7 +1083,7 @@ export class ScannerComponent implements OnInit, OnDestroy {
         }
         return;
       } catch {
-        /* network dropped — fall through to the offline bundle */
+        /* network dropped — fall through to the local bundle */
       }
     }
     if (!this.isCurrent(t)) return;
@@ -1049,57 +1103,13 @@ export class ScannerComponent implements OnInit, OnDestroy {
   }
 
   // Check in a face-recognized guest (identified by their registration token — no user account).
-  private async checkInGuestFace(token: string, t: number): Promise<void> {
-    const opts = this.checkOptions();
-    try {
-      const res = this.offline.online()
-        ? await firstValueFrom(this.api.checkIn(token, opts))
-        : await this.offline.localCheckIn(this.eventId, token, opts);
-      if (this.isCurrent(t)) this.showResult(res);
-    } catch {
-      try {
-        const res = await this.offline.localCheckIn(this.eventId, token, opts);
-        if (this.isCurrent(t)) this.showResult(res);
-      } catch {
-        if (this.isCurrent(t)) this.showError();
-      }
-    }
+  private checkInGuestFace(token: string, t: number): Promise<void> {
+    return this.checkToken(token, t);
   }
 
   private showError(): void {
     this.setResult('error', { name: 'Check-in request failed' });
     this.scheduleResume();
-  }
-
-  // Import an offline bundle file (downloaded from the event page) onto this device — for a
-  // device that can't reach the server at all. Caches it and uses it for offline check-in.
-  async importBundle(ev: Event): Promise<void> {
-    const input = ev.target as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = ''; // allow re-importing the same file
-    if (!file) return;
-    try {
-      const parsed = JSON.parse(await file.text()) as OfflineBundle;
-      if (!parsed?.event?.id || !Array.isArray(parsed.registrations)) {
-        throw new Error('bad bundle');
-      }
-      if (parsed.event.id !== this.eventId) {
-        this.syncMsg.set(`That bundle is for a different event ("${parsed.event.title}").`);
-        setTimeout(() => this.syncMsg.set(null), 5000);
-        return;
-      }
-      await this.offline.saveBundle(parsed);
-      this.bundle = parsed;
-      this.enrolled = []; // rebuilt from the new bundle next time face mode starts
-      this.guestFaces = [];
-      this.syncMsg.set(
-        `Bundle loaded: ${parsed.members.length} members, ${parsed.registrations.length} registrations.`,
-      );
-      setTimeout(() => this.syncMsg.set(null), 5000);
-    } catch {
-      this.syncMsg.set('That file is not a valid offline bundle.');
-      setTimeout(() => this.syncMsg.set(null), 5000);
-    }
   }
 
   // Push queued offline check-ins + registrations to the server.
@@ -1110,9 +1120,14 @@ export class ScannerComponent implements OnInit, OnDestroy {
       const parts: string[] = [];
       if (res.checkins) parts.push(`${res.checkins} check-in${res.checkins === 1 ? '' : 's'}`);
       if (res.regs) parts.push(`${res.regs} registration${res.regs === 1 ? '' : 's'}`);
-      this.syncMsg.set(parts.length ? `Synced ${parts.join(' + ')}.` : 'Everything is up to date.');
+      const refused = res.refused
+        ? ` ${res.refused} not applied by the server (already checked in elsewhere, or not found).`
+        : '';
+      this.syncMsg.set(
+        (parts.length ? `Synced ${parts.join(' + ')}.` : 'Everything is up to date.') + refused,
+      );
       // Refresh the bundle so newly-synced state is reflected locally.
-      void this.loadBundle();
+      void this.refreshBundleNow();
     } else {
       this.syncMsg.set('Sync failed — will retry automatically.');
     }
@@ -1212,7 +1227,6 @@ export class ScannerComponent implements OnInit, OnDestroy {
     this.attempt++; // in-flight requests become stale and are ignored when they return
     this.setResult('idle');
     this.busy = false;
-    this.faceBusy = false;
     this.faceCandidate = null;
     this.activeKeys = [];
     this.recent.clear();
@@ -1232,7 +1246,6 @@ export class ScannerComponent implements OnInit, OnDestroy {
       const until = Date.now() + (success ? SUCCESS_COOLDOWN_MS : ERROR_COOLDOWN_MS);
       this.setResult('idle');
       this.busy = false;
-      this.faceBusy = false;
       for (const k of this.activeKeys) this.recent.set(k, until);
       this.activeKeys = [];
       this.pruneRecent();

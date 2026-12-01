@@ -5,7 +5,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Response, UploadFile
 from fastapi.responses import StreamingResponse
 
-from app.api.dependencies import get_settings_dependency, get_tracking_service
+from app.api.dependencies import (
+    get_enrollment_service,
+    get_settings_dependency,
+    get_tracking_service,
+)
 from app.api.uploads import read_image_upload
 from app.api.v1.presenters import present_event, present_snapshot
 from app.core.config import Settings
@@ -16,6 +20,7 @@ from app.schemas.tracking import (
     StartStreamRequest,
     TrackingSnapshotResponse,
 )
+from app.services.enrollment_service import EnrollmentService
 from app.services.track_state import DetectionMode, ScanMode
 from app.services.tracking_service import TrackingService
 from app.utils.image import decode_image
@@ -79,10 +84,18 @@ def get_events(service: TrackingDependency) -> list[RecognitionEventResponse]:
 
 
 @router.post("/start", response_model=TrackingSnapshotResponse)
-def start_stream(service: TrackingDependency, request: StartStreamRequest | None = None) -> TrackingSnapshotResponse:
+def start_stream(
+    service: TrackingDependency,
+    enrollment_service: Annotated[EnrollmentService, Depends(get_enrollment_service)],
+    request: StartStreamRequest | None = None,
+) -> TrackingSnapshotResponse:
     """Start tracking. Optionally switch source: "browser" (frames uploaded to /stream/frame),
-    webcam index ("0"), video file path or RTSP URL."""
-    service.start(request.source if request else None)
+    webcam index ("0"), video file path or RTSP URL. event_id: whose faces to match (loaded
+    from the backend first if needed); omitted, the most recently loaded event."""
+    request = request or StartStreamRequest()
+    if request.event_id is not None:
+        enrollment_service.ensure_loaded(request.event_id)
+    service.start(request.source, request.event_id)
     return present_snapshot(service.get_snapshot())
 
 

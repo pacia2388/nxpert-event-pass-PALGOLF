@@ -95,6 +95,8 @@ export const routes: Routes = [
   {
     path: 'account',
     canActivate: [nonMerchantGuard],
+    // Asks before leaving with a captured face that isn't saved yet.
+    canDeactivate: [(page: { canLeave(): Promise<boolean> | boolean }) => page.canLeave()],
     loadComponent: () => import('./pages/account/account').then((m) => m.AccountComponent),
   },
   {

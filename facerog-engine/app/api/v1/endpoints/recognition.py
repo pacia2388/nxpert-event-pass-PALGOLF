@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 
 from app.api.dependencies import (
     get_enrollment_service,
@@ -10,7 +10,7 @@ from app.api.dependencies import (
 from app.api.uploads import read_image_upload
 from app.api.v1.presenters import present_recognition
 from app.core.config import Settings
-from app.schemas.recognition import RecognitionResponse, VerificationResponse
+from app.schemas.recognition import EmbeddingResponse, RecognitionResponse, VerificationResponse
 from app.services.enrollment_service import EnrollmentService
 from app.services.recognition_service import RecognitionService
 from app.utils.image import decode_image
@@ -27,14 +27,41 @@ def recognize_faces(
     enrollment_service: Annotated[EnrollmentService, Depends(get_enrollment_service)],
     settings: SettingsDependency,
     image: Annotated[UploadFile, File()],
+    event_id: Annotated[int | None, Query(ge=1)] = None,
 ) -> RecognitionResponse:
-    """Identify every face in an image; each match carries the person's name and photo URL."""
+    """Identify every face in an image against one event's registrants (loaded from the backend
+    first if needed); omit event_id for the most recently loaded event. Each match carries the
+    person's name and photo URL."""
     data, _ = read_image_upload(image, settings.max_upload_size_bytes)
-    recognitions = service.recognize_faces(decode_image(data))
-    names = {record.person_id: record.name for record in enrollment_service.list_faces()}
+    decoded = decode_image(data)
+    if event_id is not None:
+        enrollment_service.ensure_loaded(event_id)
+    recognitions = service.recognize_faces(decoded, event_id)
+    names = {record.person_id: record.name for record in enrollment_service.list_faces(event_id)}
     return RecognitionResponse(
         match_threshold=service.match_threshold,
         faces=[present_recognition(recognition, names) for recognition in recognitions],
+    )
+
+
+@router.post("/embed", response_model=EmbeddingResponse)
+def embed_face(
+    service: RecognitionDependency,
+    enrollment_service: Annotated[EnrollmentService, Depends(get_enrollment_service)],
+    settings: SettingsDependency,
+    image: Annotated[UploadFile, File()],
+) -> EmbeddingResponse:
+    """The ArcFace embedding of the largest face, so callers can compare faces themselves
+    (cosine similarity = dot product; same person when it reaches match_threshold), and its
+    enrollment templates, which the backend saves to load galleries and for offline matching."""
+    data, _ = read_image_upload(image, settings.max_upload_size_bytes)
+    embedding, templates = service.embed_largest_face(decode_image(data))
+    return EmbeddingResponse(
+        embedding_model=enrollment_service.embedding_model,
+        match_threshold=service.match_threshold,
+        top_k=service.top_k,
+        embedding=embedding.astype(float).tolist(),
+        templates=[template.astype(float).tolist() for template in templates],
     )
 
 

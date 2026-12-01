@@ -117,7 +117,6 @@ export class PublicEventComponent implements OnInit {
   // Optional facial registration (guest opt-in). A face is only sent when the guest has both
   // consented and captured one. Used for face check-in at the event.
   faceConsent = false;
-  capturedFace = signal<string | null>(null); // JSON 128-float descriptor
   capturedFacePhoto = signal<string | null>(null); // the captured still (jpeg data URL)
 
   // Which channel(s) the pass is delivered on (Both = email + Viber). The chosen channel only
@@ -340,7 +339,6 @@ export class PublicEventComponent implements OnInit {
         notificationChannel: this.notificationChannel,
         sessionIds: ids,
         responses,
-        face: this.guestFace(),
         facePhoto: this.faceConsent ? this.capturedFacePhoto() : null,
         displayPicture: this.registrationPhoto(),
       })
@@ -382,7 +380,6 @@ export class PublicEventComponent implements OnInit {
         sessionIds,
         responses,
         registeredAt: new Date().toISOString(),
-        face: this.guestFace(),
         facePhoto: this.faceConsent ? this.capturedFacePhoto() : null,
         displayPicture: this.registrationPhoto(),
       });
@@ -449,11 +446,6 @@ export class PublicEventComponent implements OnInit {
   }
 
   // ---- Optional facial registration ----
-  // The face descriptor to submit — only when consent is given AND a face was captured.
-  private guestFace(): string | null {
-    return this.faceConsent ? this.capturedFace() : null;
-  }
-
   captureFace(): void {
     if (!this.faceConsent) {
       this.toast.warning('Please tick the consent box first.');
@@ -464,7 +456,6 @@ export class PublicEventComponent implements OnInit {
       .afterClosed()
       .subscribe((res: FaceCaptureResult | undefined) => {
         if (res) {
-          this.capturedFace.set(JSON.stringify(res.descriptor));
           this.capturedFacePhoto.set(res.image);
           this.cdr.detectChanges();
         }
@@ -472,7 +463,6 @@ export class PublicEventComponent implements OnInit {
   }
 
   removeFace(): void {
-    this.capturedFace.set(null);
     this.capturedFacePhoto.set(null);
   }
 

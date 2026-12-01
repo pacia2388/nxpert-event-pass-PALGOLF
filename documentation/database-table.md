@@ -82,7 +82,8 @@ Null = column allows NULL.
 | SenateNo | nvarchar(50) | ✓ | Member ID No. |
 | Level | nvarchar(100) | ✓ | Membership level / designation (free text, e.g. Senator, Chairman Circle) |
 | PhotoUrl | max | ✓ | Profile photo as data URL; source for the face engine gallery |
-| FaceDescriptor | max | ✓ | JSON array of 128 floats (browser face check-in) |
+| FacePhoto | max | ✓ | Camera capture for face enrollment |
+| FaceEmbedding | max | ✓ | ArcFace embedding and check-in templates |
 | Email | nvarchar(256) | | **Unique**, lower-case |
 | Username | nvarchar(100) | | **Unique**, lower-case login handle |
 | PasswordHash | max | | |
@@ -169,7 +170,8 @@ Either account-based (`UserId` set) or guest (`Guest*` fields set). Soft-deleted
 | MealsRedeemedMethod | nvarchar(10) | ✓ | **`Scan` · `Manual`** |
 | PassEmailSentAt | datetime2 | ✓ | |
 | FormResponses | max | ✓ | JSON object keyed by form field key |
-| FaceDescriptor | max | ✓ | Guests only |
+| FacePhoto | max | ✓ | Camera capture for face enrollment |
+| FaceEmbedding | max | ✓ | ArcFace embedding and check-in templates |
 | GuestPhoto | max | ✓ | Guests only, data URL |
 
 Derived registration state (not a column): **Pending** (ConfirmedAt NULL) → **Confirmed** → **Checked in**; **Removed** when DeletedAt is set.

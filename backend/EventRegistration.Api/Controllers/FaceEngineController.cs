@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using EventRegistration.Api.Data;
 using EventRegistration.Api.Models;
+using EventRegistration.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -44,14 +45,13 @@ public class FaceEngineController : ControllerBase
 
         var regs = await _db.Registrations
             .Where(r => r.EventId == id && (r.User != null
-                ? (r.User.FacePhoto ?? r.User.PhotoUrl) != null : (r.FacePhoto ?? r.GuestPhoto) != null))
+                ? r.User.FacePhoto != null : r.FacePhoto != null))
             .Select(r => new
             {
                 r.UserId,
                 r.Token,
                 Name = r.User != null ? r.User.FullName : r.GuestFullName,
-                // Recognition uses the face capture; the display photo is only a fallback.
-                Photo = r.User != null ? (r.User.FacePhoto ?? r.User.PhotoUrl) : (r.FacePhoto ?? r.GuestPhoto),
+                Photo = r.User != null ? r.User.FacePhoto : r.FacePhoto,
             })
             .ToListAsync();
 
@@ -63,6 +63,45 @@ public class FaceEngineController : ControllerBase
             .DistinctBy(i => i.PersonId)
             .ToList();
         return Ok(items);
+    }
+
+    /// <summary>
+    /// The event's saved ArcFace templates (FaceEmbedding), so the engine loads faces without
+    /// pulling and embedding photos. With since (the GeneratedAt of the engine's copy) only people
+    /// whose face changed since then are listed; Current lists everyone, so the engine drops the rest.
+    /// PhotoHash changes with the photo: fetch it again (people/{personId}/photo) only then.
+    /// </summary>
+    [HttpGet("events/{id:int}/templates")]
+    public async Task<ActionResult<FaceEngineTemplates>> Templates(int id, [FromQuery] DateTime? since)
+    {
+        if (RejectRequest() is { } rejected) return rejected;
+        if (!await _db.Events.AnyAsync(e => e.Id == id)) return NotFound();
+
+        var generatedAt = DateTime.UtcNow;
+        var people = await FaceTemplates.ForEventAsync(_db, id, confirmedOnly: false, since?.ToUniversalTime(),
+            HttpContext.RequestAborted);
+        return Ok(new FaceEngineTemplates(generatedAt,
+            people.Where(p => p.Data is not null)
+                .Select(p => new FaceEngineTemplatePerson(p.PersonId, p.Name, p.FaceChangedAt.Ticks.ToString("x"),
+                    p.Data!.Model, p.Data.Templates))
+                .ToList(),
+            people.Where(p => p.Changed && p.Data is null).Select(p => p.PersonId).ToList(),
+            people.Select(p => p.PersonId).ToList()));
+    }
+
+    /// <summary>The stored face capture for a person in the event gallery.</summary>
+    [HttpGet("events/{id:int}/people/{personId}/photo")]
+    public async Task<IActionResult> PersonPhoto(int id, string personId)
+    {
+        if (RejectRequest() is { } rejected) return rejected;
+        string? photo = null;
+        if (personId.StartsWith('u') && int.TryParse(personId[1..], out var uid))
+            photo = await _db.Registrations.Where(r => r.EventId == id && r.UserId == uid)
+                .Select(r => r.User!.FacePhoto).FirstOrDefaultAsync();
+        else if (personId.StartsWith('g') && Guid.TryParse(personId[1..], out var token))
+            photo = await _db.Registrations.Where(r => r.EventId == id && r.UserId == null && r.Token == token)
+                .Select(r => r.FacePhoto).FirstOrDefaultAsync();
+        return FaceEngineClient.DecodeDataUrl(photo) is { } image ? File(image.Bytes, image.Type) : NotFound();
     }
 
     /// <summary>

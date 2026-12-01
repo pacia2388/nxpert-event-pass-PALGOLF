@@ -57,6 +57,17 @@ export interface EngineSnapshot {
   tracks: EngineTrack[];
 }
 
+/** The engine's answer for one still: each face found, with its match (person) if any. */
+export interface EngineRecognition {
+  match_threshold: number;
+  faces: {
+    bbox: { x1: number; y1: number; x2: number; y2: number };
+    is_match: boolean;
+    similarity: number;
+    person: EnginePerson | null;
+  }[];
+}
+
 export interface EngineGallerySummary {
   event_id: number;
   person_count: number;
@@ -95,9 +106,19 @@ export class FaceEngineService {
     return this.http.delete<void>(this.url('/check-ins'));
   }
 
-  /** Get the engine ready for this browser's webcam frames; the server has no camera of its own. */
-  startStream(): Observable<unknown> {
-    return this.http.post(this.url('/stream/start'), { source: 'browser' });
+  /**
+   * Get the engine ready for this browser's webcam frames (the server has no camera of its own),
+   * matching only this event's faces.
+   */
+  startStream(eventId: number): Observable<unknown> {
+    return this.http.post(this.url('/stream/start'), { source: 'browser', event_id: eventId });
+  }
+
+  /** Identify the faces in one still, against this event's faces only. */
+  recognize(frame: Blob, eventId: number): Observable<EngineRecognition> {
+    const body = new FormData();
+    body.append('image', frame, 'frame.jpg');
+    return this.http.post<EngineRecognition>(this.url(`/recognize?event_id=${eventId}`), body);
   }
 
   /** Send one webcam frame. The answer comes once the engine has processed it. */
