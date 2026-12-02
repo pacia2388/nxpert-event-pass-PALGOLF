@@ -43,7 +43,11 @@ const bundle = (over: Partial<OfflineBundle> = {}): OfflineBundle => ({
 describe('local bundle refresh', () => {
   it('replaces changed rows, keeps the rest, and drops removed tokens', () => {
     const saved = bundle({
-      registrations: [reg('a'), reg('b'), reg('c', { photoVersion: '1', displayPicture: 'data:a' })],
+      registrations: [
+        reg('a'),
+        reg('b'),
+        reg('c', { photoVersion: '1', displayPicture: 'data:a' }),
+      ],
     });
     const answer = bundle({
       since: saved.generatedAt,
@@ -56,7 +60,9 @@ describe('local bundle refresh', () => {
     const merged = mergeBundle(saved, answer);
 
     expect(merged.registrations.map((r) => r.token).sort()).toEqual(['b', 'c', 'd']);
-    expect(merged.registrations.find((r) => r.token === 'b')!.checkedInAt).toBe('2026-12-01T09:00:00');
+    expect(merged.registrations.find((r) => r.token === 'b')!.checkedInAt).toBe(
+      '2026-12-01T09:00:00',
+    );
     expect(merged.registrations.find((r) => r.token === 'c')!.displayPicture).toBe('data:a');
     expect(merged.generatedAt).toBe('2026-12-01T02:00:00Z');
   });
@@ -64,8 +70,24 @@ describe('local bundle refresh', () => {
   it('keeps an unchanged photo and asks only for a changed one', () => {
     const saved = bundle({
       members: [
-        { userId: 1, fullName: 'Ana', level: null, senateNo: null, organization: null, photoUrl: 'data:1', photoVersion: 'v1' },
-        { userId: 2, fullName: 'Ben', level: null, senateNo: null, organization: null, photoUrl: 'data:2', photoVersion: 'v1' },
+        {
+          userId: 1,
+          fullName: 'Ana',
+          level: null,
+          senateNo: null,
+          organization: null,
+          photoUrl: 'data:1',
+          photoVersion: 'v1',
+        },
+        {
+          userId: 2,
+          fullName: 'Ben',
+          level: null,
+          senateNo: null,
+          organization: null,
+          photoUrl: 'data:2',
+          photoVersion: 'v1',
+        },
       ],
       registrations: [reg('a', { userId: 1 }), reg('b', { userId: 2 })],
       bannerVersion: 'b1',
@@ -74,8 +96,24 @@ describe('local bundle refresh', () => {
     const answer = bundle({
       since: saved.generatedAt,
       members: [
-        { userId: 1, fullName: 'Ana', level: null, senateNo: null, organization: null, photoUrl: null, photoVersion: 'v1' },
-        { userId: 2, fullName: 'Ben', level: null, senateNo: null, organization: null, photoUrl: null, photoVersion: 'v2' },
+        {
+          userId: 1,
+          fullName: 'Ana',
+          level: null,
+          senateNo: null,
+          organization: null,
+          photoUrl: null,
+          photoVersion: 'v1',
+        },
+        {
+          userId: 2,
+          fullName: 'Ben',
+          level: null,
+          senateNo: null,
+          organization: null,
+          photoUrl: null,
+          photoVersion: 'v2',
+        },
       ],
       registrations: [reg('a', { userId: 1 }), reg('b', { userId: 2 })],
       tokens: ['a', 'b'],
@@ -94,7 +132,16 @@ describe('local bundle refresh', () => {
 
   it('drops a member whose last registration is gone', () => {
     const saved = bundle({
-      members: [{ userId: 1, fullName: 'Ana', level: null, senateNo: null, organization: null, photoUrl: null }],
+      members: [
+        {
+          userId: 1,
+          fullName: 'Ana',
+          level: null,
+          senateNo: null,
+          organization: null,
+          photoUrl: null,
+        },
+      ],
       registrations: [reg('a', { userId: 1 })],
     });
     const merged = mergeBundle(saved, bundle({ since: saved.generatedAt, tokens: [] }));
@@ -105,21 +152,31 @@ describe('local bundle refresh', () => {
   it('a full answer gives the same result as a merge', () => {
     const full = bundle({ registrations: [reg('a'), reg('b')] });
     expect(mergeBundle(null, full).registrations.length).toBe(2);
-    expect(mergeBundle(bundle({ registrations: [reg('x')] }), full).registrations.map((r) => r.token)).toEqual(['a', 'b']);
+    expect(
+      mergeBundle(bundle({ registrations: [reg('x')] }), full).registrations.map((r) => r.token),
+    ).toEqual(['a', 'b']);
   });
 });
 
 describe('event data file', () => {
   it('reads a .nxdata file and an old local bundle .json', () => {
     const b = bundle();
-    expect(parseEventDataFile(JSON.stringify({ format: 'nxdata', version: 1, bundle: b }), 1).event.id).toBe(1);
+    expect(
+      parseEventDataFile(JSON.stringify({ format: 'nxdata', version: 1, bundle: b }), 1).event.id,
+    ).toBe(1);
     expect(parseEventDataFile(JSON.stringify(b), 1).event.id).toBe(1);
   });
 
   it('refuses another event and anything else', () => {
-    expect(() => parseEventDataFile(JSON.stringify(bundle()), 2)).toThrowError(/different event \("Open"\)/);
-    expect(() => parseEventDataFile('{"hello":1}', 1)).toThrowError('That file is not a valid local bundle.');
-    expect(() => parseEventDataFile('not json', 1)).toThrowError('That file is not a valid local bundle.');
+    expect(() => parseEventDataFile(JSON.stringify(bundle()), 2)).toThrowError(
+      /different event \("Open"\)/,
+    );
+    expect(() => parseEventDataFile('{"hello":1}', 1)).toThrowError(
+      'That file is not a valid local bundle.',
+    );
+    expect(() => parseEventDataFile('not json', 1)).toThrowError(
+      'That file is not a valid local bundle.',
+    );
   });
 });
 
@@ -155,11 +212,13 @@ describe('explicit event downloads', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-    TestBed.configureTestingModule({ providers: [
-      { provide: ApiService, useValue: { getOfflineBundle } },
-      { provide: FaceDataNotices, useValue: {} },
-      { provide: OfflineFaceService, useValue: { hasTemplatesFor } },
-    ] });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ApiService, useValue: { getOfflineBundle } },
+        { provide: FaceDataNotices, useValue: {} },
+        { provide: OfflineFaceService, useValue: { hasTemplatesFor } },
+      ],
+    });
     service = TestBed.inject(OfflineService);
     vi.spyOn(service, 'getBundle').mockResolvedValue(saved);
     hasTemplatesFor.mockResolvedValue(true);
@@ -168,12 +227,20 @@ describe('explicit event downloads', () => {
   it('syncs from the saved version and accepts an unchanged server response', async () => {
     getOfflineBundle.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 304 })));
     expect(await service.refreshBundle(1, 'sync')).toBe(saved);
-    expect(getOfflineBundle).toHaveBeenCalledWith(1, { since: saved.generatedAt, etag: saved.etag, photos: false });
+    expect(getOfflineBundle).toHaveBeenCalledWith(1, {
+      since: saved.generatedAt,
+      etag: saved.etag,
+      photos: false,
+    });
   });
 
   it('requests every row and inline photos for export even with a current local copy', async () => {
     getOfflineBundle.mockReturnValue(throwError(() => new Error('Disconnected')));
     await expect(service.refreshBundle(1, 'full')).rejects.toThrow('Disconnected');
-    expect(getOfflineBundle).toHaveBeenCalledWith(1, { since: undefined, etag: undefined, photos: true });
+    expect(getOfflineBundle).toHaveBeenCalledWith(1, {
+      since: undefined,
+      etag: undefined,
+      photos: true,
+    });
   });
 });

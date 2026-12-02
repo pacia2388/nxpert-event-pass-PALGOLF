@@ -110,6 +110,35 @@ public class AuthTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.Unauthorized, signIn.StatusCode);
     }
 
+    [Fact]
+    public async Task A_player_can_save_both_notification_channels_with_a_phone_number()
+    {
+        var admin = await api.AdminAsync();
+        var user = await api.CreateUserAsync(admin, "Participant");
+        var player = await api.SignInAsync(user.Email, ApiFixture.UserPassword);
+        var profile = new
+        {
+            firstName = "Test",
+            lastName = "User",
+            birthdate = "1990-05-01",
+            notificationChannel = "Both",
+            phone = (string?)null,
+        };
+
+        var missingPhone = await player.PutAsJsonAsync("/api/auth/me", profile);
+        Assert.Equal(HttpStatusCode.BadRequest, missingPhone.StatusCode);
+        Assert.Equal("A phone number is required when notifications are sent by mobile.",
+            await MessageAsync(missingPhone));
+
+        var phone = ApiFixture.NewPhone();
+        var saved = await player.PutAsJsonAsync("/api/auth/me", profile with { phone = phone });
+        saved.EnsureSuccessStatusCode();
+
+        var me = await player.GetFromJsonAsync<EventRegistration.Api.Models.ProfileDto>("/api/auth/me");
+        Assert.Equal("Both", me!.NotificationChannel);
+        Assert.Equal(phone, me.Phone);
+    }
+
     private static object Profile(string? currentPassword, string newPassword) => new
     {
         firstName = "Test",

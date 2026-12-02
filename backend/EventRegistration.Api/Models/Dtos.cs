@@ -169,7 +169,7 @@ public record ProfileDto(
     string? Department = null, string? JobRole = null, string? Gender = null);
 
 // Password change is optional: supply CurrentPassword + NewPassword to change it.
-// NotificationChannel: "Email" (default) or "Viber". When "Viber", Phone is required.
+// NotificationChannel: "Email" (default), "Viber", or "Both". Mobile delivery requires Phone.
 // Older clients may still send Face = "" to withdraw enrollment.
 public record ProfileUpdateRequest(
     string FirstName, string? MiddleInitial, string LastName, string? SenateNo, string? Level,
@@ -303,7 +303,7 @@ public record UpdatePublicResponsesRequest(Dictionary<string, string>? Responses
     string? FullName = null, string? Email = null, string? Phone = null);
 // Public-page recovery: "email/Viber me my edit link" for a registration on this event.
 public record EditLinkRequest(string? Contact);
-// Public-page recovery (Senate No. + registered name): verifies both and returns the edit token
+// Public-page recovery (ID No. + registered name): verifies both and returns the edit token
 // so the page can redirect straight to the edit form.
 public record SenateEditRequest(string? SenateNo, string? Name);
 

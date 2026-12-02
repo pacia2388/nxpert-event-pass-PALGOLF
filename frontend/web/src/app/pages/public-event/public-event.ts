@@ -200,7 +200,7 @@ export class PublicEventComponent implements OnInit {
   editContact = '';
   editLinkSending = signal(false);
   editLinkSent = signal(false);
-  // Recovery (A): verify Senate No. + registered name, then go straight to the edit page.
+  // Recovery (A): verify ID No. + registered name, then go straight to the edit page.
   editSenateNo = '';
   editName = '';
   editResolving = signal(false);
@@ -522,7 +522,7 @@ export class PublicEventComponent implements OnInit {
     this.displayPictureError.set(null);
   }
 
-  // Recovery (A): verify Senate No. + registered name, then redirect straight to the edit page.
+  // Recovery (A): verify ID No. + registered name, then redirect straight to the edit page.
   goToEditBySenate(): void {
     const senate = this.editSenateNo.trim();
     const name = this.editName.trim();

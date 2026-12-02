@@ -145,9 +145,7 @@
       @if (!matcher.localOnly() && (!engineOnline() || galleryError())) {
         <p class="stage-problem" role="status">
           {{
-            !engineOnline()
-              ? 'Face engine offline — checking in on this device'
-              : galleryMessage()
+            !engineOnline() ? 'Face engine offline — checking in on this device' : galleryMessage()
           }}
         </p>
       }
@@ -163,8 +161,14 @@
     </div>
 
     <div class="stage-actions">
-      <mat-icon class="net-status" [class]="'net-status ' + net().state" role="img"
-        [attr.aria-label]="net().label" [title]="net().label">{{ net().icon }}</mat-icon>
+      <mat-icon
+        class="net-status"
+        [class]="'net-status ' + net().state"
+        role="img"
+        [attr.aria-label]="net().label"
+        [title]="net().label"
+        >{{ net().icon }}</mat-icon
+      >
       <div class="mode-switch" role="group" aria-label="Check in with">
         @for (m of scanModes; track m.value) {
           <button
@@ -293,8 +297,14 @@
     </div>
 
     <div class="stage-actions">
-      <mat-icon class="net-status" [class]="'net-status ' + net().state" role="img"
-        [attr.aria-label]="net().label" [title]="net().label">{{ net().icon }}</mat-icon>
+      <mat-icon
+        class="net-status"
+        [class]="'net-status ' + net().state"
+        role="img"
+        [attr.aria-label]="net().label"
+        [title]="net().label"
+        >{{ net().icon }}</mat-icon
+      >
       <div class="mode-switch" role="group" aria-label="Banner display">
         @for (f of bannerFits; track f.value) {
           <button

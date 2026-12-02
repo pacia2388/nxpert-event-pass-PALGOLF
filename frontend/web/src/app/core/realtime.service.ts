@@ -187,8 +187,13 @@ export class RealtimeService {
     let route = this.router.routerState.snapshot.root;
     while (route.firstChild) route = route.firstChild;
     const page = route.routeConfig?.path;
-    if (!document.hidden && (page === 'admin/events/:id' || page === 'scanner/:eventId' || page === 'scanner/:eventId/tv')
-      && Number(route.paramMap.get('eventId') ?? route.paramMap.get('id')) === n.eventId)
+    if (
+      !document.hidden &&
+      (page === 'admin/events/:id' ||
+        page === 'scanner/:eventId' ||
+        page === 'scanner/:eventId/tv') &&
+      Number(route.paramMap.get('eventId') ?? route.paramMap.get('id')) === n.eventId
+    )
       this.toast.info(body);
   }
 

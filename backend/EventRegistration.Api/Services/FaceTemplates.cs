@@ -36,7 +36,11 @@ public static class FaceTemplates
             })
             .Select(r => new
             {
-                r.UserId, r.Token, r.Name, r.At, r.Changed,
+                r.UserId,
+                r.Token,
+                r.Name,
+                r.At,
+                r.Changed,
                 Embedding = r.Changed
                     ? r.Vector : null,
             })

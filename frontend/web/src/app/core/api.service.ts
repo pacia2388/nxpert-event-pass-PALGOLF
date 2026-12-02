@@ -1,5 +1,11 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpContext, HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
+import {
+  HttpClient,
+  HttpContext,
+  HttpHeaders,
+  HttpParams,
+  HttpResponse,
+} from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { API_BASE } from './config';
 import { SKIP_ERROR_TOAST } from './error.interceptor';
@@ -147,10 +153,13 @@ export class ApiService {
   getOfflinePhotos(eventId: number, keys: string[]): Observable<Record<string, string>> {
     let params = new HttpParams();
     for (const k of keys) params = params.append('keys', k);
-    return this.http.get<Record<string, string>>(this.url(`/api/events/${eventId}/offline-photos`), {
-      params,
-      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
-    });
+    return this.http.get<Record<string, string>>(
+      this.url(`/api/events/${eventId}/offline-photos`),
+      {
+        params,
+        context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+      },
+    );
   }
   syncCheckIns(items: { token: string; checkedInAt: string }[]): Observable<SyncCheckInResult> {
     return this.http.post<SyncCheckInResult>(this.url('/api/checkin/sync'), { items });
@@ -278,7 +287,7 @@ export class ApiService {
       { contact },
     );
   }
-  // Public recovery (Senate No. + registered name): returns the edit token on a verified match.
+  // Public recovery (ID No. + registered name): returns the edit token on a verified match.
   resolveEditToken(slug: string, senateNo: string, name: string): Observable<{ token: string }> {
     return this.http.post<{ token: string }>(
       this.url(`/api/registrations/public/${slug}/edit-token`),

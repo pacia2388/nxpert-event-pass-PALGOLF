@@ -297,7 +297,7 @@ export class ScannerComponent implements OnInit, OnDestroy {
 
   constructor() {
     inject(FaceDataNotices).watch(this.route, inject(DestroyRef));
-    this.realtime.faceGalleryChanged$.pipe(takeUntilDestroyed()).subscribe(n => {
+    this.realtime.faceGalleryChanged$.pipe(takeUntilDestroyed()).subscribe((n) => {
       if (n.eventId !== this.eventId) return;
       this.scheduleBundleRefresh();
     });
@@ -326,7 +326,10 @@ export class ScannerComponent implements OnInit, OnDestroy {
       // The event (title, banner, sub-events, verify-only) comes from the saved bundle, refreshed
       // with changes only; the server is asked directly only when nothing is saved yet.
       void this.loadBundle();
-      this.bundleRefreshEvery = setInterval(() => this.scheduleBundleRefresh(), BUNDLE_REFRESH_EVERY_MS);
+      this.bundleRefreshEvery = setInterval(
+        () => this.scheduleBundleRefresh(),
+        BUNDLE_REFRESH_EVERY_MS,
+      );
       // Flush anything queued from a previous offline session.
       if (this.offline.online() && this.offline.pending() > 0) void this.syncNow();
     }
@@ -532,7 +535,8 @@ export class ScannerComponent implements OnInit, OnDestroy {
           fps: CAMERA_FPS,
           // Ask the camera itself for 30 fps; otherwise many devices default to a choppy stream.
           videoConstraints: {
-            facingMode: this.qrFacing(), frameRate: { ideal: CAMERA_FPS },
+            facingMode: this.qrFacing(),
+            frameRate: { ideal: CAMERA_FPS },
             ...(this.mode() === 'auto' ? { width: { ideal: 960 }, height: { ideal: 540 } } : {}),
           },
           // Adaptive scan box: sized to the actual viewfinder so it stays valid whether the
@@ -770,7 +774,7 @@ export class ScannerComponent implements OnInit, OnDestroy {
         audio: false,
       });
       if (run !== this.faceRun) {
-        stream.getTracks().forEach(track => track.stop());
+        stream.getTracks().forEach((track) => track.stop());
         return;
       }
       this.faceStream = stream;
@@ -814,11 +818,16 @@ export class ScannerComponent implements OnInit, OnDestroy {
       if (run !== this.faceRun || !this.faceReady()) return;
       // Local inference rests after each frame. Server scans retain their start-to-start cadence.
       const elapsed = performance.now() - started;
-      const delay = local() ? this.matcher.localWaitMs()
-        : Math.max(1, Math.ceil(elapsed / FACE_CHECK_INTERVAL_MS)) * FACE_CHECK_INTERVAL_MS - elapsed;
+      const delay = local()
+        ? this.matcher.localWaitMs()
+        : Math.max(1, Math.ceil(elapsed / FACE_CHECK_INTERVAL_MS)) * FACE_CHECK_INTERVAL_MS -
+          elapsed;
       this.faceTimer = setTimeout(tick, delay);
     };
-    this.faceTimer = setTimeout(tick, local() ? this.matcher.localWaitMs() : FACE_CHECK_INTERVAL_MS);
+    this.faceTimer = setTimeout(
+      tick,
+      local() ? this.matcher.localWaitMs() : FACE_CHECK_INTERVAL_MS,
+    );
   }
 
   // The video element face detection reads from: the QR camera's own <video> in auto mode,
@@ -876,7 +885,12 @@ export class ScannerComponent implements OnInit, OnDestroy {
     try {
       const r = await this.matcher.recognize(this.eventId, video);
       if (run !== this.faceRun) return;
-      if (camera !== this.cameraAttempt || !this.isCurrent(attempt) || this.busy || this.banner() !== 'idle') {
+      if (
+        camera !== this.cameraAttempt ||
+        !this.isCurrent(attempt) ||
+        this.busy ||
+        this.banner() !== 'idle'
+      ) {
         this.faceCandidate = null;
         return;
       }
@@ -885,7 +899,9 @@ export class ScannerComponent implements OnInit, OnDestroy {
         this.faceCandidate = null;
         return;
       }
-      this.faceHint.set(r.hit ? 'Face detected — confirming match…' : 'Face detected — no match yet');
+      this.faceHint.set(
+        r.hit ? 'Face detected — confirming match…' : 'Face detected — no match yet',
+      );
       const match = r.hit ? this.matchOf(r.hit) : null;
       const key = match ? match.key : 'none';
       const required = FACE_CONFIRM_FRAMES[this.mode() === 'auto' ? 'auto' : 'face'];
@@ -922,7 +938,9 @@ export class ScannerComponent implements OnInit, OnDestroy {
   }
 
   // The engine's person id → the check-in call: "u{userId}" (member) or "g{token}" (guest).
-  private matchOf(hit: FaceHit): { key: string; name: string; userId?: number; token?: string } | null {
+  private matchOf(
+    hit: FaceHit,
+  ): { key: string; name: string; userId?: number; token?: string } | null {
     const id = hit.personId.slice(1);
     if (hit.personId.startsWith('u') && Number(id) > 0)
       return { key: `u:${id}`, name: hit.name, userId: Number(id) };
@@ -1008,9 +1026,10 @@ export class ScannerComponent implements OnInit, OnDestroy {
   private async checkToken(token: string, t: number): Promise<void> {
     const opts = this.checkOptions();
     try {
-      const res = this.useBundle() || !this.offline.online()
-        ? await this.offline.localCheckIn(this.eventId, token, opts)
-        : await this.serverCheckIn(() => firstValueFrom(this.api.checkIn(token, opts)));
+      const res =
+        this.useBundle() || !this.offline.online()
+          ? await this.offline.localCheckIn(this.eventId, token, opts)
+          : await this.serverCheckIn(() => firstValueFrom(this.api.checkIn(token, opts)));
       if (this.isCurrent(t)) this.showResult(res);
     } catch {
       // Online request failed (e.g. network dropped mid-scan) → try the local bundle.

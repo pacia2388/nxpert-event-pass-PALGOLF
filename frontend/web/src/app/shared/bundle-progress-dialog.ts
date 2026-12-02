@@ -1,5 +1,10 @@
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
-import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import {
+  MAT_DIALOG_DATA,
+  MatDialog,
+  MatDialogModule,
+  MatDialogRef,
+} from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
@@ -66,12 +71,35 @@ export interface BundleJobResult {
     </mat-dialog-actions>
   `,
   styles: `
-    .bp-lines { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 6px; }
-    .bp-lines li { display: flex; align-items: center; gap: 6px; }
-    .bp-ok { color: var(--mat-sys-primary); font-size: 18px; width: 18px; height: 18px; }
-    .bp-current { padding-left: 24px; }
-    .bp-error { color: var(--mat-sys-error); margin: 0; }
-    .bp-note { margin: 0 0 12px; opacity: 0.8; }
+    .bp-lines {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 12px;
+      display: grid;
+      gap: 6px;
+    }
+    .bp-lines li {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .bp-ok {
+      color: var(--mat-sys-primary);
+      font-size: 18px;
+      width: 18px;
+      height: 18px;
+    }
+    .bp-current {
+      padding-left: 24px;
+    }
+    .bp-error {
+      color: var(--mat-sys-error);
+      margin: 0;
+    }
+    .bp-note {
+      margin: 0 0 12px;
+      opacity: 0.8;
+    }
   `,
 })
 export class BundleProgressDialogComponent implements OnInit, OnDestroy {

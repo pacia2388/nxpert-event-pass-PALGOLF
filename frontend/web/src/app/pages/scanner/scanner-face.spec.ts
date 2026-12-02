@@ -12,33 +12,53 @@ import { ScannerComponent } from './scanner';
 
 describe('scanner face input', () => {
   const recognize = vi.fn();
-  const matched = { face: true, hit: { personId: 'u7', name: 'Guest', similarity: 0.9 }, path: 'server' };
+  const matched = {
+    face: true,
+    hit: { personId: 'u7', name: 'Guest', similarity: 0.9 },
+    path: 'server',
+  };
   let scanner: ScannerComponent;
   let video: HTMLVideoElement;
 
   beforeEach(() => {
     recognize.mockReset();
-    TestBed.configureTestingModule({ providers: [
-      { provide: ApiService, useValue: {} }, { provide: ActivatedRoute, useValue: {} },
-      { provide: FaceDataNotices, useValue: { watch() {} } }, { provide: MatDialog, useValue: {} },
-      { provide: BeepService, useValue: { beep() {} } },
-      { provide: CheckInFaceMatcher, useValue: { recognize } },
-      { provide: OfflineService, useValue: { online: () => false, pending: () => 0 } },
-      { provide: RealtimeService, useValue: { connected: () => false, attendeesChanged$: NEVER,
-        verifyOnlyChanged$: NEVER, faceGalleryChanged$: NEVER } },
-    ] });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ApiService, useValue: {} },
+        { provide: ActivatedRoute, useValue: {} },
+        { provide: FaceDataNotices, useValue: { watch() {} } },
+        { provide: MatDialog, useValue: {} },
+        { provide: BeepService, useValue: { beep() {} } },
+        { provide: CheckInFaceMatcher, useValue: { recognize } },
+        { provide: OfflineService, useValue: { online: () => false, pending: () => 0 } },
+        {
+          provide: RealtimeService,
+          useValue: {
+            connected: () => false,
+            attendeesChanged$: NEVER,
+            verifyOnlyChanged$: NEVER,
+            faceGalleryChanged$: NEVER,
+          },
+        },
+      ],
+    });
     scanner = TestBed.runInInjectionContext(() => new ScannerComponent());
     scanner.eventId = 5;
     scanner.faceReady.set(true);
     video = document.createElement('video');
     Object.defineProperty(video, 'readyState', { value: 4 });
-    vi.spyOn(scanner as unknown as { faceSourceVideo(): HTMLVideoElement }, 'faceSourceVideo').mockReturnValue(video);
+    vi.spyOn(
+      scanner as unknown as { faceSourceVideo(): HTMLVideoElement },
+      'faceSourceVideo',
+    ).mockReturnValue(video);
   });
 
   for (const mode of ['auto', 'face'] as const) {
     it(`shows the first detection in ${mode} and waits for repeat matches before check-in`, async () => {
       scanner.mode.set(mode);
-      const checkIn = vi.spyOn(scanner as unknown as { checkInFace(): Promise<void> }, 'checkInFace').mockResolvedValue();
+      const checkIn = vi
+        .spyOn(scanner as unknown as { checkInFace(): Promise<void> }, 'checkInFace')
+        .mockResolvedValue();
       recognize.mockResolvedValue(matched);
       await scanner['detectFace']();
       expect(recognize).toHaveBeenCalledWith(5, video);
@@ -56,7 +76,11 @@ describe('scanner face input', () => {
   it('ignores a recognition result that arrives after a QR scan wins', async () => {
     scanner.mode.set('auto');
     let finish!: (r: typeof matched) => void;
-    recognize.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    recognize.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
     const pending = scanner['detectFace']();
     scanner['accept'](['q:pass']);
     finish(matched);

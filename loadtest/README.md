@@ -17,7 +17,7 @@ Dependency-free Node scripts (Node 18+, uses global `fetch`). They fire concurre
 BASE=http://localhost:5088 SLUG=<event-slug> N=500 C=25 TOKENS_OUT=loadtest/tokens.txt \
   node loadtest/register.mjs
 ```
-- `N` total requests, `C` concurrency. Each uses a unique Senate No. so every call creates a row.
+- `N` total requests, `C` concurrency. Each uses a unique ID No. so every call creates a row.
 - Writes the created (unconfirmed) registration tokens to `TOKENS_OUT` for the scan test.
 - Limitation: an event with a **required image field** can't be auto-filled (those calls will fail).
 
@@ -40,5 +40,5 @@ Start small (`N=100 C=10`), then ramp `C` (10 → 25 → 50 → 100) and watch w
 climb — that knee is the app's practical concurrency ceiling on this machine/DB.
 
 ## Cleanup
-Load-test registrations all share a Senate No. prefix `LT-<runid>-…`, names `Load Test N`, and
+Load-test registrations all use the ID No. prefix `LT-<runid>-…`, names `Load Test N`, and
 emails `lt+<runid>-…@example.com`, so they're easy to find and delete afterward.

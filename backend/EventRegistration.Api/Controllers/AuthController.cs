@@ -225,7 +225,6 @@ public class AuthController : ControllerBase
                 return Conflict(new { message = $"This face is already registered to another member ({owner})." });
         }
 
-        // Notification channel: Viber delivery uses the phone number, so it's required for Viber.
         var (phone, phoneError) = await PhoneNumber.ValidateAsync(_db, req.Phone);
         if (phoneError is not null) return BadRequest(new { message = phoneError });
         var department = _userFields.CleanDepartment(req.Department, out var departmentError);
@@ -237,8 +236,8 @@ public class AuthController : ControllerBase
         var channel = string.IsNullOrWhiteSpace(req.NotificationChannel)
             ? NotificationChannels.Email : req.NotificationChannel.Trim();
         if (!NotificationChannels.IsValid(channel))
-            return BadRequest(new { message = "Notification channel must be Email or Viber." });
-        if (channel == NotificationChannels.Viber && phone is null)
+            return BadRequest(new { message = "Notification channel must be Email, Viber, or Both." });
+        if (NotificationChannels.UsesViber(channel) && phone is null)
             return BadRequest(new { message = "A phone number is required when notifications are sent by mobile." });
 
         // Optional password change — requires the correct current password.

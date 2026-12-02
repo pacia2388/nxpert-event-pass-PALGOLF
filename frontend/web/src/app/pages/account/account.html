@@ -59,7 +59,9 @@
               @if (faceUnsaved()) {
                 <span class="face-unsaved" role="status"
                   ><mat-icon class="inline-icon">warning</mat-icon>
-                  {{ faceRegistered() ? 'Captured — not saved yet' : 'Removed — not saved yet' }}</span
+                  {{
+                    faceRegistered() ? 'Captured — not saved yet' : 'Removed — not saved yet'
+                  }}</span
                 >
               } @else if (faceRegistered()) {
                 <span class="face-ok"
@@ -147,8 +149,8 @@
             <mat-select name="notificationChannel" [(ngModel)]="notificationChannel">
               <mat-option value="Email">Email</mat-option>
               <mat-option value="Viber">{{ mobile.label() }}</mat-option>
+              <mat-option value="Both">Both (Email &amp; {{ mobile.name() }})</mat-option>
             </mat-select>
-            <mat-icon matSuffix>{{ notificationChannel === 'Viber' ? 'chat' : 'mail' }}</mat-icon>
           </mat-form-field>
         </div>
 

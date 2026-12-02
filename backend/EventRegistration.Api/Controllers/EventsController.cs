@@ -383,14 +383,24 @@ public class EventsController : ControllerBase
                 || (r.User != null && r.User.UpdatedAt > since)))
             .Select(r => new
             {
-                r.Token, r.UserId, r.GuestFullName, r.SessionId, Confirmed = r.ConfirmedAt != null, r.CheckedInAt,
+                r.Token,
+                r.UserId,
+                r.GuestFullName,
+                r.SessionId,
+                Confirmed = r.ConfirmedAt != null,
+                r.CheckedInAt,
                 r.DisplayPhotoChangedAt,
                 GuestPhoto = photos ? r.GuestPhoto : null,
                 HasGuestPhoto = r.GuestPhoto != null,
                 Member = r.User == null ? null : new
                 {
-                    r.User.Id, r.User.FullName, r.User.Level, r.User.SenateNo, r.User.Organization,
-                    PhotoUrl = photos ? r.User.PhotoUrl : null, HasPhoto = r.User.PhotoUrl != null,
+                    r.User.Id,
+                    r.User.FullName,
+                    r.User.Level,
+                    r.User.SenateNo,
+                    r.User.Organization,
+                    PhotoUrl = photos ? r.User.PhotoUrl : null,
+                    HasPhoto = r.User.PhotoUrl != null,
                     r.User.DisplayPhotoChangedAt,
                 },
             })

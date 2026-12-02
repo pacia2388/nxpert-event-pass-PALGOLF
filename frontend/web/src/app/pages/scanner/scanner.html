@@ -83,7 +83,8 @@
           [checked]="matcher.localOnly()"
           (change)="matcher.setLocalOnly($event.checked)"
           title="Use this browser’s saved face model and event data on the scanner and Face TV. Check-ins still sync normally."
-        >Use local bundle</mat-slide-toggle>
+          >Use local bundle</mat-slide-toggle
+        >
         @if (matcher.localOnly() && !matcher.usable()) {
           <span class="muted">Download or import this event’s bundle to recognize faces.</span>
         }
@@ -92,10 +93,16 @@
       @if (matcher.localOnly()) {
         <label class="local-scan-wait">
           <span>Local scan wait · {{ matcher.localWaitMs() }} ms</span>
-          <input #localWait type="range" min="100" max="400" step="1"
+          <input
+            #localWait
+            type="range"
+            min="100"
+            max="400"
+            step="1"
             [value]="matcher.localWaitMs()"
             [attr.aria-valuetext]="matcher.localWaitMs() + ' milliseconds'"
-            (input)="matcher.setLocalWaitMs(localWait.valueAsNumber)" />
+            (input)="matcher.setLocalWaitMs(localWait.valueAsNumber)"
+          />
         </label>
       }
 
@@ -166,7 +173,9 @@
     <!-- Offline / sync status -->
     <div class="offline-bar" [class.is-offline]="!offline.online()">
       @if (offline.online() && !offline.serverReachable()) {
-        <span class="net-chip offline" title="The server isn't answering. Check-ins are saved on this device."
+        <span
+          class="net-chip offline"
+          title="The server isn't answering. Check-ins are saved on this device."
           ><mat-icon class="inline-icon">cloud_off</mat-icon> Server not reachable</span
         >
       } @else if (offline.online() && offline.speed() === 'slow') {
@@ -211,7 +220,9 @@
         }
         @if (!matcher.usable()) {
           ·
-          <a [routerLink]="['/admin/events', eventId]">Download the event bundle on the event page</a>
+          <a [routerLink]="['/admin/events', eventId]"
+            >Download the event bundle on the event page</a
+          >
         }
       </span>
       <app-bundle-buttons [eventId]="eventId" (changed)="onBundleChanged()" />

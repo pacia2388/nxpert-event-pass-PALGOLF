@@ -89,8 +89,7 @@ export class AccountComponent implements OnInit {
   readonly birthdateMin = BIRTHDATE_MIN;
   readonly birthdateMax = birthdateMax();
 
-  // Viber passes are delivered to the phone number, so it's mandatory when Viber is chosen.
-  phoneRequired = () => this.notificationChannel === 'Viber';
+  phoneRequired = () => this.notificationChannel === 'Viber' || this.notificationChannel === 'Both';
 
   // Photo state: existing (loaded), newPhoto (picked), clearPhoto (removed).
   existingPhoto = signal<string | null>(null);

@@ -116,7 +116,6 @@ export interface TeamMemberAddResult {
 // Where a member's entry pass + notifications are delivered. Viber/Both require a phone number.
 export type NotificationChannel = 'Email' | 'Viber' | 'Both';
 
-
 // ---- Realtime notifications (pushed over the SignalR hub) ----
 // Pushed whenever Attendance rows change (registered, confirmed, checked in, kit/meal claimed,
 // answers edited) or are cancelled, so an open grid patches itself in place. Rows are upserted

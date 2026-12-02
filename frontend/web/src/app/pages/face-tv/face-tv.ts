@@ -166,7 +166,13 @@ function smoothed(previous: number | null, value: number): number {
 }
 
 // The preview is mirrored like a selfie camera, so the boxes are too; the frames stay unmirrored.
-function faceBox(id: number, status: FaceBox['status'], bbox: EngineTrack['bbox'], w: number, h: number): FaceBox {
+function faceBox(
+  id: number,
+  status: FaceBox['status'],
+  bbox: EngineTrack['bbox'],
+  w: number,
+  h: number,
+): FaceBox {
   const { x1, y1, x2, y2 } = bbox;
   return {
     id,
@@ -265,17 +271,15 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   readonly queuePreview = computed(() => this.waiting().slice(0, QUEUE_SLOTS));
   // Offline, slow, or the engine not answering: the TV works from the saved bundle on this device
   // (browser ArcFace + QR read here, check-ins queued) and uploads no frames.
-  readonly localMode = computed(() => this.matcher.localOnly() || this.offline.preferBundle() || !this.engineOnline());
+  readonly localMode = computed(
+    () => this.matcher.localOnly() || this.offline.preferBundle() || !this.engineOnline(),
+  );
   // Face check-in needs the event bundle saved in this browser (downloaded on the event page).
   readonly faceUsable = computed(() => !!this.matcher.status()?.usable);
   readonly bundleAt = signal<string | null>(null);
   // Where faces are recognized (label states mapped in CheckInFaceMatcher).
   readonly faceMatcher = computed<FaceMatcherState>(() =>
-    !this.faceUsable() || this.deviceFailed()
-      ? 'off'
-      : this.localMode()
-        ? 'device'
-        : 'server',
+    !this.faceUsable() || this.deviceFailed() ? 'off' : this.localMode() ? 'device' : 'server',
   );
   private readonly deviceFailed = signal(false);
   private bundle: OfflineBundle | null = null;
@@ -287,10 +291,18 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     !this.offline.online()
       ? { state: 'offline', icon: 'wifi_off', label: 'Offline' }
       : !this.offline.serverReachable()
-        ? { state: 'offline', icon: 'cloud_off', label: 'Server not reachable: checking in on this device' }
-      : this.offline.speed() === 'slow'
-        ? { state: 'slow', icon: 'network_wifi_1_bar', label: 'Slow connection: the server is answering slowly' }
-        : { state: 'online', icon: 'wifi', label: 'Online' },
+        ? {
+            state: 'offline',
+            icon: 'cloud_off',
+            label: 'Server not reachable: checking in on this device',
+          }
+        : this.offline.speed() === 'slow'
+          ? {
+              state: 'slow',
+              icon: 'network_wifi_1_bar',
+              label: 'Slow connection: the server is answering slowly',
+            }
+          : { state: 'online', icon: 'wifi', label: 'Online' },
   );
   readonly queueOverflow = computed(() => Math.max(0, this.waiting().length - QUEUE_SLOTS));
   readonly displaySeconds = signal(3);
@@ -412,7 +424,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
         session: null,
       };
     const at = r.checkedInAt ? `at ${this.formatTime(new Date(r.checkedInAt))}` : null;
-    const chips = [r.level, r.senateNo ? `Senate No. ${r.senateNo}` : null, r.organization].filter(
+    const chips = [r.level, r.senateNo ? `ID No. ${r.senateNo}` : null, r.organization].filter(
       (c): c is string => !!c,
     );
     const details = { chips, event: r.eventTitle, session: r.sessionTitle };
@@ -541,11 +553,13 @@ export class FaceTvComponent implements OnInit, OnDestroy {
       });
     });
     inject(FaceDataNotices).watch(this.route, inject(DestroyRef));
-    this.realtime.attendeesChanged$.pipe(
-      filter(n => n.eventId === this.eventId),
-      debounceTime(GALLERY_CHANGE_DEBOUNCE_MS),
-      takeUntilDestroyed(),
-    ).subscribe(() => void this.refreshBundle());
+    this.realtime.attendeesChanged$
+      .pipe(
+        filter((n) => n.eventId === this.eventId),
+        debounceTime(GALLERY_CHANGE_DEBOUNCE_MS),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => void this.refreshBundle());
     this.realtime.faceGalleryChanged$
       .pipe(
         filter((n) => n.eventId === this.eventId),
@@ -647,7 +661,9 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     this.remoteStreamRequested = false;
     try {
       await firstValueFrom(this.engine.stopStream().pipe(timeout(EXIT_RELEASE_TIMEOUT_MS)));
-    } catch { /* The engine may already be offline. */ }
+    } catch {
+      /* The engine may already be offline. */
+    }
   }
 
   // The camera runs only while the TV is showing. The scanner page may still be releasing it for
@@ -765,7 +781,9 @@ export class FaceTvComponent implements OnInit, OnDestroy {
    */
   private async scanLocally(run: number): Promise<void> {
     while (run === this.cameraRun && !this.destroyed) {
-      await new Promise((resolve) => setTimeout(resolve, this.localMode() ? this.matcher.localWaitMs() : CAMERA_IDLE_WAIT_MS));
+      await new Promise((resolve) =>
+        setTimeout(resolve, this.localMode() ? this.matcher.localWaitMs() : CAMERA_IDLE_WAIT_MS),
+      );
       if (run !== this.cameraRun || !this.localMode() || !this.cameraOn()) continue;
       try {
         if (!this.drawFrame()) continue;
@@ -782,7 +800,8 @@ export class FaceTvComponent implements OnInit, OnDestroy {
             continue; // a QR pass takes priority, as on the engine
           }
         }
-        if (mode !== 'qr' && this.faceUsable() && !this.deviceFailed()) await this.recognizeLocally(run);
+        if (mode !== 'qr' && this.faceUsable() && !this.deviceFailed())
+          await this.recognizeLocally(run);
         else this.faceBoxes.set([]);
       } catch {
         /* a bad frame: try the next one */
@@ -792,13 +811,15 @@ export class FaceTvComponent implements OnInit, OnDestroy {
 
   private async recognizeLocally(run: number): Promise<void> {
     const { width, height } = this.frameCanvas;
-    const active = () => run === this.cameraRun && this.localMode() && this.scanMode() !== 'qr' && this.faceUsable();
+    const active = () =>
+      run === this.cameraRun && this.localMode() && this.scanMode() !== 'qr' && this.faceUsable();
     const overlay = ([x1, y1, x2, y2]: Box, index: number, status: FaceBox['status']) =>
       faceBox(index, status, { x1, y1, x2, y2 }, width, height);
     let faces;
     try {
-      faces = await this.matcher.recognizeOnDevice(this.eventId, this.frameCanvas, boxes => {
-        if (active()) this.faceBoxes.set(boxes.map((box, index) => overlay(box, index, 'identifying')));
+      faces = await this.matcher.recognizeOnDevice(this.eventId, this.frameCanvas, (boxes) => {
+        if (active())
+          this.faceBoxes.set(boxes.map((box, index) => overlay(box, index, 'identifying')));
       });
     } catch {
       if (!active()) return;
@@ -807,7 +828,9 @@ export class FaceTvComponent implements OnInit, OnDestroy {
       return;
     }
     if (!active()) return;
-    this.faceBoxes.set(faces.map(({ bbox, hit }, index) => overlay(bbox, index, hit ? 'matched' : 'unknown')));
+    this.faceBoxes.set(
+      faces.map(({ bbox, hit }, index) => overlay(bbox, index, hit ? 'matched' : 'unknown')),
+    );
     const r = faces[0];
     if (!r) {
       this.confirmer.reset(); // the face left: it may be confirmed again next time
@@ -815,7 +838,11 @@ export class FaceTvComponent implements OnInit, OnDestroy {
       return;
     }
     const steady = this.detectionMode() === 'steady';
-    const id = this.confirmer.push({ personId: r.hit?.personId ?? null, bbox: r.bbox, timeMs: performance.now() });
+    const id = this.confirmer.push({
+      personId: r.hit?.personId ?? null,
+      bbox: r.bbox,
+      timeMs: performance.now(),
+    });
     if (id) {
       this.unknownStreak = 0;
       this.addLocal(id, r.hit!.name);
@@ -883,7 +910,9 @@ export class FaceTvComponent implements OnInit, OnDestroy {
 
   private grabFrame(): Promise<Blob | null> {
     if (!this.drawFrame()) return Promise.resolve(null);
-    return new Promise(resolve => this.frameCanvas.toBlob(resolve, 'image/jpeg', FRAME_JPEG_QUALITY));
+    return new Promise((resolve) =>
+      this.frameCanvas.toBlob(resolve, 'image/jpeg', FRAME_JPEG_QUALITY),
+    );
   }
 
   private onFrameAnswered(snapshot: EngineSnapshot, roundTripMs: number): void {
@@ -896,8 +925,17 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     const marked = snapshot.tracks.filter(
       (track) => !(track.status === 'unknown' && this.announcedTracks.has(track.track_id)),
     );
-    this.faceBoxes.set(marked.map(track =>
-      faceBox(track.track_id, track.status, track.bbox, snapshot.frame_width, snapshot.frame_height)));
+    this.faceBoxes.set(
+      marked.map((track) =>
+        faceBox(
+          track.track_id,
+          track.status,
+          track.bbox,
+          snapshot.frame_width,
+          snapshot.frame_height,
+        ),
+      ),
+    );
     this.frameRoundTripMs.update((previous) => smoothed(previous, roundTripMs));
     // Two answers can report the same processed frame when the engine skipped an older one.
     const now = performance.now();
@@ -1313,9 +1351,10 @@ export class FaceTvComponent implements OnInit, OnDestroy {
       this.displaySeconds.set(data.display_seconds);
       this.lastSequence = data.last_sequence;
       const replayAfter = Date.now() / 1000 - REPLAY_RECENT_SECONDS;
-      const fresh = this.cameraOn() && !this.skipEngineBacklog
-        ? data.check_ins.filter((c) => !isFirstLoad || c.checked_in_at >= replayAfter)
-        : [];
+      const fresh =
+        this.cameraOn() && !this.skipEngineBacklog
+          ? data.check_ins.filter((c) => !isFirstLoad || c.checked_in_at >= replayAfter)
+          : [];
       this.skipEngineBacklog = false;
       // People join the queue right away, in the order they were recognized; the backend's answers
       // fill in as they arrive, without holding up the next poll.
@@ -1361,7 +1400,10 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     } catch {
       result =
         (await this.localCheckIn(person.person_id)) ??
-        this.errorResult(person.name, 'Could not record this check-in. Please see the registration desk.');
+        this.errorResult(
+          person.name,
+          'Could not record this check-in. Please see the registration desk.',
+        );
     }
     const answered = (item: TvItem): TvItem =>
       item.sequence === checkIn.sequence

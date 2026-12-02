@@ -125,7 +125,9 @@ export class OfflineService {
   async saveBundle(bundle: OfflineBundle): Promise<void> {
     // The ArcFace face data is kept with the face recognition files, not in the bundle store.
     const { faceData, ...rest } = bundle;
-    const change = faceData && await this.offlineFace.mergeTemplates(bundle.event.id, faceData, bundle.generatedAt, true);
+    const change =
+      faceData &&
+      (await this.offlineFace.mergeTemplates(bundle.event.id, faceData, bundle.generatedAt, true));
     await this.putBundle(rest);
     if (change) this.faceNotices.committed(bundle.event.id, change);
   }
@@ -149,7 +151,10 @@ export class OfflineService {
    * A failed background refresh keeps the saved copy. Explicit sync and full requests throw for the
    * event page's download button.
    */
-  async refreshBundle(eventId: number, mode: BundleRefreshMode = 'background'): Promise<OfflineBundle | null> {
+  async refreshBundle(
+    eventId: number,
+    mode: BundleRefreshMode = 'background',
+  ): Promise<OfflineBundle | null> {
     const running = this.refreshing.get(eventId);
     if (running) {
       if (mode !== 'background') {
@@ -175,19 +180,29 @@ export class OfflineService {
     }
   }
 
-  private async refreshOnce(eventId: number, mode: BundleRefreshMode): Promise<OfflineBundle | null> {
+  private async refreshOnce(
+    eventId: number,
+    mode: BundleRefreshMode,
+  ): Promise<OfflineBundle | null> {
     const saved = await this.getBundle(eventId).catch(() => null);
     if (!this.online()) {
       if (mode !== 'background') throw new Error('Connect to the server to download.');
       return saved;
     }
     try {
-      const canUseDelta = saved && mode !== 'full' && await this.offlineFace.hasTemplatesFor(eventId, saved.generatedAt);
+      const canUseDelta =
+        saved &&
+        mode !== 'full' &&
+        (await this.offlineFace.hasTemplatesFor(eventId, saved.generatedAt));
       const current = canUseDelta ? saved : null;
       let res;
       try {
         res = await firstValueFrom(
-          this.api.getOfflineBundle(eventId, { since: current?.generatedAt, etag: current?.etag, photos: mode === 'full' }),
+          this.api.getOfflineBundle(eventId, {
+            since: current?.generatedAt,
+            etag: current?.etag,
+            photos: mode === 'full',
+          }),
         );
       } catch (err) {
         if (err instanceof HttpErrorResponse && err.status === 304 && saved) return saved;
@@ -202,12 +217,14 @@ export class OfflineService {
           merged,
           await firstValueFrom(this.api.getOfflinePhotos(eventId, keys.slice(i, i + PHOTO_BATCH))),
         );
-      const change = answer.faceData && await this.offlineFace.mergeTemplates(
+      const change =
+        answer.faceData &&
+        (await this.offlineFace.mergeTemplates(
           eventId,
           answer.faceData,
           answer.generatedAt,
           !answer.since || !saved,
-        );
+        ));
       await this.putBundle(merged);
       if (change) this.faceNotices.committed(eventId, change);
       return merged;

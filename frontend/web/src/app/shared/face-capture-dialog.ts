@@ -154,7 +154,9 @@ export class FaceCaptureDialogComponent implements OnInit, OnDestroy {
         return;
       }
       const check = this.evaluate(sample);
-      faceLog.frame(`Capture: face score ${sample.score.toFixed(2)}, width ${Math.round(sample.box.width)} px — ${check.hint}`);
+      faceLog.frame(
+        `Capture: face score ${sample.score.toFixed(2)}, width ${Math.round(sample.box.width)} px — ${check.hint}`,
+      );
       this.hint.set(check.hint);
       if (!check.ok) {
         this.resetHold('adjust', check.hint);
@@ -246,7 +248,9 @@ export class FaceCaptureDialogComponent implements OnInit, OnDestroy {
   // Finalize from a detected face (auto- or manual capture): keep the centered still + close camera.
   private async finalize(sample: FaceSample): Promise<void> {
     const image = this.grabStill(this.videoRef.nativeElement, sample.box);
-    faceLog.info(`Capture: face captured (score ${sample.score.toFixed(2)}, ~${Math.round(image.length / 1365)} KB)`);
+    faceLog.info(
+      `Capture: face captured (score ${sample.score.toFixed(2)}, ~${Math.round(image.length / 1365)} KB)`,
+    );
     this.captured.set({ image });
     this.stopAutoCapture();
     this.stopCamera();

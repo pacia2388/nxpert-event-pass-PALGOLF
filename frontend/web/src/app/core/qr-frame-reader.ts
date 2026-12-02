@@ -5,7 +5,10 @@ interface BarcodeDetectorLike {
   detect(source: CanvasImageSource): Promise<{ rawValue: string }[]>;
 }
 declare const BarcodeDetector:
-  | { new (opts: { formats: string[] }): BarcodeDetectorLike; getSupportedFormats(): Promise<string[]> }
+  | {
+      new (opts: { formats: string[] }): BarcodeDetectorLike;
+      getSupportedFormats(): Promise<string[]>;
+    }
   | undefined;
 
 let native: Promise<BarcodeDetectorLike | null> | undefined;
@@ -45,7 +48,10 @@ export async function readQr(canvas: HTMLCanvasElement): Promise<string | null> 
   const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.9));
   if (!blob) return null;
   try {
-    return await fallbackReader().scanFile(new File([blob], 'frame.jpg', { type: 'image/jpeg' }), false);
+    return await fallbackReader().scanFile(
+      new File([blob], 'frame.jpg', { type: 'image/jpeg' }),
+      false,
+    );
   } catch {
     return null; // no QR code in this frame
   }

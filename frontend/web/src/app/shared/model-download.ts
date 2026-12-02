@@ -28,7 +28,9 @@ export async function downloadModelStep(
     return r.downloaded;
   } catch (err) {
     if (signal.aborted) throw err;
-    throw new Error('Face recognition could not be reached. Check that the face engine is running.');
+    throw new Error(
+      'Face recognition could not be reached. Check that the face engine is running.',
+    );
   }
 }
 
@@ -52,11 +54,16 @@ export class ModelAutoDownload {
       const r = await runBundleJob(
         this.dialog,
         'Download face engine model',
-        (p, signal) => downloadModelStep(this.offlineFace, p, signal).then(() => 'Face detector saved on this PC.'),
+        (p, signal) =>
+          downloadModelStep(this.offlineFace, p, signal).then(
+            () => 'Face detector saved on this PC.',
+          ),
         'Needed for face check-in when the internet is down or slow (about 180 MB the first time). ' +
           'Have it on a USB stick? Cancel, then use Import face engine model.',
       );
-      faceLog[r.ok ? 'info' : 'warn'](`Automatic face engine download: ${r.ok ? 'done' : 'stopped'} — ${r.message}`);
+      faceLog[r.ok ? 'info' : 'warn'](
+        `Automatic face engine download: ${r.ok ? 'done' : 'stopped'} — ${r.message}`,
+      );
       if (r.ok) this.toast.success(r.message, 6000);
       else if (r.cancelled)
         this.toast.info(

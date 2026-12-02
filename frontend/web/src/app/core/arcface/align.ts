@@ -48,7 +48,10 @@ export interface Pixels {
  * Warp the face onto the 112x112 ArcFace template (cv2.warpAffine, bilinear, replicated border)
  * and return the embedder's NCHW RGB blobs, (p - 127.5) / 127.5, for the face and its mirror.
  */
-export function alignedBlobs(image: Pixels, landmarks: readonly Point[]): [Float32Array, Float32Array] {
+export function alignedBlobs(
+  image: Pixels,
+  landmarks: readonly Point[],
+): [Float32Array, Float32Array] {
   const [a, b, c, d, e, f] = similarityTransform(landmarks, ARCFACE_TEMPLATE);
   const det = a * e - b * d;
   const [ia, ib, id, ie] = [e / det, -b / det, -d / det, a / det];

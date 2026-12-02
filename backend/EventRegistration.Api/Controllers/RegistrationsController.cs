@@ -153,7 +153,7 @@ public class RegistrationsController : ControllerBase
         var json = FormJson.WriteResponses(req.Responses);
 
         // Apply to all of this registrant's registrations for the event (same account, or same
-        // guest member by Senate No.), so their answers stay consistent across sub-events — and so
+        // guest member by ID No.), so their answers stay consistent across sub-events — and so
         // editing one member never touches other members who share the same email/phone.
         var siblings = await _db.Registrations
             .Include(r => r.Event).Include(r => r.Session)
@@ -211,7 +211,7 @@ public class RegistrationsController : ControllerBase
                 : await baseQuery.Where(r => r.GuestPhone == phone || (r.User != null && r.User.Phone == phone)).ToListAsync();
         }
 
-        // One contact can hold several members (distinct Senate No.); send each member one link.
+        // One contact can hold several members, each with its own ID No. Send each member one link.
         var perMember = matches
             .GroupBy(r => r.UserId != null ? $"u{r.UserId}" : $"s{r.GuestSenateNo}")
             .Select(g => g.OrderBy(r => r.Id).First())
@@ -220,10 +220,10 @@ public class RegistrationsController : ControllerBase
         return generic;
     }
 
-    // ---- Public recovery (Option A): Senate No. + registered name → edit token ----
-    // Verifies the member key (Senate No.) AND the name on file, then hands back the edit token so
+    // ---- Public recovery (Option A): ID No. + registered name → edit token ----
+    // Verifies the member key (ID No.) AND the name on file, then hands back the edit token so
     // the public page can redirect straight to the edit form — no email/Viber round-trip. Requiring
-    // two matching fields keeps a bare Senate No. from being enough to open someone's response.
+    // two matching fields keeps a bare ID No. from being enough to open someone's response.
     [HttpPost("public/{slug}/edit-token")]
     [AllowAnonymous]
     public async Task<IActionResult> EditTokenBySenate(string slug, SenateEditRequest req)
@@ -236,7 +236,7 @@ public class RegistrationsController : ControllerBase
         var ev = await _db.Events.FirstOrDefaultAsync(e => e.PublicSlug == slug);
         if (ev is null) return NotFound(new { message = "Event not found." });
 
-        // Match the member by Senate No. for this event (guest registrations or account members).
+        // Match the member by ID No. for this event (guest registrations or account members).
         var matches = await _db.Registrations
             .Include(r => r.Event).Include(r => r.Session).Include(r => r.User)
             .Where(r => r.EventId == ev.Id && (
@@ -250,7 +250,7 @@ public class RegistrationsController : ControllerBase
             .OrderBy(r => EditState(r).Editable ? 0 : 1).ThenBy(r => r.Id)
             .FirstOrDefault();
 
-        // Generic failure so a wrong Senate No. and a wrong name are indistinguishable — no probing.
+        // Generic failure so a wrong ID No. and a wrong name are indistinguishable — no probing.
         if (reg is null)
             return NotFound(new { message = "No matching registration was found. Please check your ID No. and the name you registered with." });
 
@@ -338,7 +338,7 @@ public class RegistrationsController : ControllerBase
 
     // The registration token the caller can use to build a public "edit your response" link —
     // includes events without custom fields (guests can still edit contact details). Guests are
-    // keyed by Senate No.
+    // keyed by ID No.
     private async Task<string?> EditTokenForAsync(Event ev, int? userId, string? guestSenate)
     {
         var q = _db.Registrations.Where(r => r.EventId == ev.Id);
@@ -358,8 +358,8 @@ public class RegistrationsController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(req.FullName))
             return BadRequest(new { message = "Please enter your name." });
-        // Senate No. is required and is the member key — one email may register several members,
-        // each identified by a distinct Senate No.
+        // ID No. is required and is the member key — one email may register several members,
+        // each identified by a distinct ID No.
         if (string.IsNullOrWhiteSpace(req.SenateNo))
             return BadRequest(new { message = "Please enter your ID No." });
 
@@ -441,8 +441,8 @@ public class RegistrationsController : ControllerBase
         var added = new List<Registration>();
         foreach (var sid in targets)
         {
-            // The member (Senate No.) is the key: a repeat submission for the same member + sub-event
-            // is a duplicate, but the same email/phone with a different Senate No. is a new member.
+            // The member (ID No.) is the key: a repeat submission for the same member + sub-event
+            // is a duplicate, but the same email/phone with a different ID No. is a new member.
             var existing = await _db.Registrations.FirstOrDefaultAsync(
                 r => r.EventId == ev.Id && r.SessionId == sid && r.GuestSenateNo == senate);
             if (existing is not null) { already++; continue; }
@@ -584,7 +584,7 @@ public class RegistrationsController : ControllerBase
             var faceData = face is null ? null : await FaceMatcher.EmbedJsonAsync(_faceEngine, face);
             foreach (var sid in targets)
             {
-                // De-dup on the member (Senate No.) — one email may cover several members.
+                // De-dup on the member (ID No.) — one email may cover several members.
                 var existing = senate is null ? null : await _db.Registrations.FirstOrDefaultAsync(
                     r => r.EventId == ev.Id && r.SessionId == sid && r.GuestSenateNo == senate);
                 if (existing is not null) { skipped++; continue; }

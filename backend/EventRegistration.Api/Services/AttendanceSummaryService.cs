@@ -16,7 +16,7 @@ public class AttendanceSummaryService
 
     public AttendanceSummaryService(AppDbContext db) => _db = db;
 
-    // A normalized member ID (Senate No.) joins an attendee's rows across account/guest flows —
+    // A normalized ID No. joins an attendee's rows across account/guest flows —
     // never a name or email. Older records without an ID fall back to their account or
     // registration ID. Soft-deleted rows are excluded by the global query filter.
     public IQueryable<AttendanceSummaryTotals> Query(int eventId) => _db.Registrations

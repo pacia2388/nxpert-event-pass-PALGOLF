@@ -16,7 +16,10 @@ export function mergeBundle(saved: OfflineBundle | null, answer: OfflineBundle):
   for (const r of answer.registrations) {
     const old = savedRegs.get(r.token.toLowerCase());
     const keep = !r.displayPicture && old?.photoVersion === r.photoVersion;
-    regs.set(r.token.toLowerCase(), keep ? { ...r, displayPicture: old?.displayPicture ?? null } : r);
+    regs.set(
+      r.token.toLowerCase(),
+      keep ? { ...r, displayPicture: old?.displayPicture ?? null } : r,
+    );
   }
   for (const t of [...regs.keys()]) if (!tokens.has(t)) regs.delete(t);
 
@@ -105,16 +108,23 @@ export function saveFile(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export interface FaceChanges { added: number; updated: number }
+export interface FaceChanges {
+  added: number;
+  updated: number;
+}
 
 export function compareFaces(previous: OfflineFaceData | null, next: OfflineFaceData): FaceChanges {
-  const old = new Map(previous?.people.map(p => [p.personId, p]));
-  let added = 0, updated = 0;
+  const old = new Map(previous?.people.map((p) => [p.personId, p]));
+  let added = 0,
+    updated = 0;
   for (const person of next.people) {
     const before = old.get(person.personId);
     if (!before) added++;
-    else if (previous?.embeddingModel !== next.embeddingModel ||
-      (before !== person && JSON.stringify(before.templates) !== JSON.stringify(person.templates))) updated++;
+    else if (
+      previous?.embeddingModel !== next.embeddingModel ||
+      (before !== person && JSON.stringify(before.templates) !== JSON.stringify(person.templates))
+    )
+      updated++;
   }
   return { added, updated };
 }

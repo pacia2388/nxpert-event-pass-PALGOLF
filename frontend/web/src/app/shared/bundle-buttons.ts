@@ -13,7 +13,6 @@ import { BundleProgress, runBundleJob } from './bundle-progress-dialog';
 import { ModelAutoDownload, downloadModelStep } from './model-download';
 import { faceLog } from '../core/face-log';
 
-
 /**
  * The event bundle split buttons (plan step 4c), shared by the event page and the scanner:
  * - **Download event bundle ▾** (event page only): click = event data + face engine model into
@@ -50,7 +49,10 @@ import { faceLog } from '../core/face-log';
           <mat-icon>description</mat-icon>
           <span class="bb-item">
             Download event data
-            <small>Contains attendees' face data. Keep the file safe and delete it after the event.</small>
+            <small
+              >Contains attendees' face data. Keep the file safe and delete it after the
+              event.</small
+            >
           </span>
         </button>
         <button mat-menu-item (click)="downloadModelFile()">
@@ -65,44 +67,71 @@ import { faceLog } from '../core/face-log';
         </button>
       </mat-menu>
     } @else {
-    <span class="bb-split">
-      <button
-        mat-stroked-button
-        class="bb-main"
-        (click)="eventFile.click()"
-        matTooltip="Load event data saved on another PC (.nxdata or a local bundle .json)"
-      >
-        <mat-icon>upload_file</mat-icon> Import bundle
-      </button>
-      <button
-        mat-stroked-button
-        class="bb-more"
-        [matMenuTriggerFor]="importMenu"
-        aria-label="More import options"
-      >
-        <mat-icon>arrow_drop_down</mat-icon>
-      </button>
-    </span>
-    <mat-menu #importMenu="matMenu">
-      <button mat-menu-item (click)="modelFile.click()">
-        <mat-icon>memory</mat-icon> Import face engine model
-      </button>
-    </mat-menu>
+      <span class="bb-split">
+        <button
+          mat-stroked-button
+          class="bb-main"
+          (click)="eventFile.click()"
+          matTooltip="Load event data saved on another PC (.nxdata or a local bundle .json)"
+        >
+          <mat-icon>upload_file</mat-icon> Import bundle
+        </button>
+        <button
+          mat-stroked-button
+          class="bb-more"
+          [matMenuTriggerFor]="importMenu"
+          aria-label="More import options"
+        >
+          <mat-icon>arrow_drop_down</mat-icon>
+        </button>
+      </span>
+      <mat-menu #importMenu="matMenu">
+        <button mat-menu-item (click)="modelFile.click()">
+          <mat-icon>memory</mat-icon> Import face engine model
+        </button>
+      </mat-menu>
     }
-    <input #eventFile type="file" accept=".nxdata,.json,application/json" hidden (change)="importEventData($event)" />
+    <input
+      #eventFile
+      type="file"
+      accept=".nxdata,.json,application/json"
+      hidden
+      (change)="importEventData($event)"
+    />
     <input #modelFile type="file" accept=".nxface" hidden (change)="importModel($event)" />
   `,
   styles: `
-    :host { display: contents; }
-    .bb-split { display: inline-flex; }
-    .bb-main { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-    .bb-more {
-      min-width: 0; padding: 0 4px; margin-left: -1px;
-      border-top-left-radius: 0; border-bottom-left-radius: 0;
+    :host {
+      display: contents;
     }
-    .bb-more mat-icon { margin: 0; }
-    .bb-item { display: flex; flex-direction: column; line-height: 1.3; padding: 4px 0; }
-    .bb-item small { opacity: 0.75; white-space: normal; max-width: 260px; }
+    .bb-split {
+      display: inline-flex;
+    }
+    .bb-main {
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+    .bb-more {
+      min-width: 0;
+      padding: 0 4px;
+      margin-left: -1px;
+      border-top-left-radius: 0;
+      border-bottom-left-radius: 0;
+    }
+    .bb-more mat-icon {
+      margin: 0;
+    }
+    .bb-item {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.3;
+      padding: 4px 0;
+    }
+    .bb-item small {
+      opacity: 0.75;
+      white-space: normal;
+      max-width: 260px;
+    }
   `,
 })
 export class BundleButtonsComponent {
@@ -132,7 +161,9 @@ export class BundleButtonsComponent {
   ): Promise<boolean> {
     const r = await runBundleJob(this.dialog, title, job, note);
     if (r.ok) this.toast.success(r.message, 6000);
-    faceLog[r.ok ? 'info' : 'warn'](`${title} (event ${this.eventId()}): ${r.ok ? 'done' : 'stopped'} — ${r.message}`);
+    faceLog[r.ok ? 'info' : 'warn'](
+      `${title} (event ${this.eventId()}): ${r.ok ? 'done' : 'stopped'} — ${r.message}`,
+    );
     this.changed.emit();
     return !!r.cancelled;
   }
@@ -143,7 +174,8 @@ export class BundleButtonsComponent {
       await this.offline.refreshBundle(this.eventId(), 'sync');
       p.done('Local event data is up to date.');
       const downloaded = await downloadModelStep(this.offlineFace, p, signal);
-      return downloaded ? 'Local event data is up to date. Face engine model updated.'
+      return downloaded
+        ? 'Local event data is up to date. Face engine model updated.'
         : 'Local event data and face engine model are up to date.';
     });
   }
@@ -185,9 +217,10 @@ export class BundleButtonsComponent {
       p.done(`Event data: ${b.members.length} members, ${b.registrations.length} registrations`);
       const status = await this.offlineFace.status(this.eventId());
       const faces = b.faceData ? `, face data for ${b.faceData.people.length} people` : '';
-      const hint = status.mismatch || (!status.model && b.faceData?.people.length)
-        ? ' Import the matching face engine model to use face check-in.'
-        : '';
+      const hint =
+        status.mismatch || (!status.model && b.faceData?.people.length)
+          ? ' Import the matching face engine model to use face check-in.'
+          : '';
       return `Bundle loaded: ${b.members.length} members, ${b.registrations.length} registrations${faces}.${hint}`;
     });
   }

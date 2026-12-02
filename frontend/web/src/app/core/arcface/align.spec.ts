@@ -13,7 +13,9 @@ describe('ArcFace alignment', () => {
 
   it('matches the engine similarity transform', () => {
     const expected = [0.442339, -0.01411, -52.40898, 0.01411, 0.442339, -31.221252];
-    similarityTransform(landmarks, ARCFACE_TEMPLATE).forEach((v, i) => expect(v).toBeCloseTo(expected[i], 4));
+    similarityTransform(landmarks, ARCFACE_TEMPLATE).forEach((v, i) =>
+      expect(v).toBeCloseTo(expected[i], 4),
+    );
   });
 
   it('maps the template onto itself', () => {

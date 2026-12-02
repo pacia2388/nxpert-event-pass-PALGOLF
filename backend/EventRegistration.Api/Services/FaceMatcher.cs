@@ -125,7 +125,7 @@ public static class FaceMatcher
 
     /// <summary>
     /// Guest face capture: blocks a face already registered to any account, or to another guest of
-    /// the same event. The guest's own rows (same Senate No.) are ignored so re-submitting works.
+    /// the same event. The guest's own rows (same ID No.) are ignored so re-submitting works.
     /// </summary>
     public static async Task<FaceCheck> FindDuplicateForGuestAsync(
         AppDbContext db, IFaceEngine engine, string? facePhoto, int eventId, string? guestSenate, NotificationService notify)

@@ -14,15 +14,23 @@ describe('Use local bundle', () => {
     vi.resetAllMocks();
     localStorage.clear();
     vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({}));
-    TestBed.configureTestingModule({ providers: [
-      { provide: FaceEngineService, useValue: { recognize } },
-      { provide: BrowserArcFaceService, useValue: { init: async () => {}, setGallery: vi.fn(), analyze } },
-      { provide: OfflineService, useValue: offline },
-      { provide: OfflineFaceService, useValue: {
-        status: async () => ({ usable: true }),
-        savedTemplates: async () => ({ downloadedAt: 'now', people: [] }),
-      } },
-    ] });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: FaceEngineService, useValue: { recognize } },
+        {
+          provide: BrowserArcFaceService,
+          useValue: { init: async () => {}, setGallery: vi.fn(), analyze },
+        },
+        { provide: OfflineService, useValue: offline },
+        {
+          provide: OfflineFaceService,
+          useValue: {
+            status: async () => ({ usable: true }),
+            savedTemplates: async () => ({ downloadedAt: 'now', people: [] }),
+          },
+        },
+      ],
+    });
     matcher = TestBed.inject(CheckInFaceMatcher);
     matcher.selectEvent(7);
     await matcher.refresh(7);

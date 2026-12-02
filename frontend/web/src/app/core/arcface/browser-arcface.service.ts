@@ -18,7 +18,11 @@ export interface ArcFaceMatch {
   similarity: number;
 }
 
-type Pending = { onDetected?: (boxes: Box[]) => void; resolve: (faces: BrowserFace[]) => void; reject: (err: Error) => void };
+type Pending = {
+  onDetected?: (boxes: Box[]) => void;
+  resolve: (faces: BrowserFace[]) => void;
+  reject: (err: Error) => void;
+};
 
 /**
  * The face engine's recognition (SCRFD + ArcFace) on this device, for check-in while the engine
@@ -30,17 +34,23 @@ export class BrowserArcFaceService {
   private ready?: Promise<void>;
   private nextId = 0;
   private readonly pending = new Map<number, Pending>();
-  private gallery?: { matrix: Float32Array; personIds: string[]; names: Map<string, string>; threshold: number; topK: number };
+  private gallery?: {
+    matrix: Float32Array;
+    personIds: string[];
+    names: Map<string, string>;
+    threshold: number;
+    topK: number;
+  };
 
   /** Load the models (once). Rejects when this browser can't run them or they aren't downloaded. */
   init(): Promise<void> {
-    return (this.ready ??= this.start().then(
-      () => faceLog.info('Device ArcFace models loaded'),
-    ).catch((err: unknown) => {
-      faceLog.error('Device ArcFace models could not load', err);
-      this.close();
-      throw err;
-    }));
+    return (this.ready ??= this.start()
+      .then(() => faceLog.info('Device ArcFace models loaded'))
+      .catch((err: unknown) => {
+        faceLog.error('Device ArcFace models could not load', err);
+        this.close();
+        throw err;
+      }));
   }
 
   available(): Promise<boolean> {
@@ -51,14 +61,22 @@ export class BrowserArcFaceService {
   }
 
   /** Faces in the frame, best detection first. An ImageBitmap is transferred (closed) to the worker. */
-  async analyze(frame: ImageBitmap | ImageData, onDetected?: (boxes: Box[]) => void): Promise<BrowserFace[]> {
+  async analyze(
+    frame: ImageBitmap | ImageData,
+    onDetected?: (boxes: Box[]) => void,
+  ): Promise<BrowserFace[]> {
     await this.init();
-    return this.call({ id: 0, type: 'analyze', frame, preview: !!onDetected },
-      frame instanceof ImageBitmap ? [frame] : [], onDetected);
+    return this.call(
+      { id: 0, type: 'analyze', frame, preview: !!onDetected },
+      frame instanceof ImageBitmap ? [frame] : [],
+      onDetected,
+    );
   }
 
   setGallery(data: ArcFaceGallery): void {
-    const templates = data.people.flatMap((p) => p.templates.map((t) => ({ personId: p.personId, t: l2Normalize(t) })));
+    const templates = data.people.flatMap((p) =>
+      p.templates.map((t) => ({ personId: p.personId, t: l2Normalize(t) })),
+    );
     const dim = templates[0]?.t.length ?? 0;
     const matrix = new Float32Array(templates.length * dim);
     templates.forEach(({ t }, i) => matrix.set(t, i * dim));
@@ -77,7 +95,11 @@ export class BrowserArcFaceService {
     if (!g) return null;
     const [best] = rankCandidates(embedding, g.matrix, g.personIds, g.topK);
     if (!best || !isMatch(best.similarity, g.threshold)) return null;
-    return { personId: best.personId, name: g.names.get(best.personId) ?? '', similarity: best.similarity };
+    return {
+      personId: best.personId,
+      name: g.names.get(best.personId) ?? '',
+      similarity: best.similarity,
+    };
   }
 
   /** Stop the worker and free the models' memory; the next call loads them again. */
@@ -89,8 +111,14 @@ export class BrowserArcFaceService {
   }
 
   private async start(): Promise<void> {
-    if (typeof WebAssembly === 'undefined' || typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
-      throw new Error('This browser cannot run face recognition (needs WebAssembly, Web Workers and OffscreenCanvas)');
+    if (
+      typeof WebAssembly === 'undefined' ||
+      typeof Worker === 'undefined' ||
+      typeof OffscreenCanvas === 'undefined'
+    ) {
+      throw new Error(
+        'This browser cannot run face recognition (needs WebAssembly, Web Workers and OffscreenCanvas)',
+      );
     }
     const worker = new Worker(new URL('./arcface.worker', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }: MessageEvent<ArcFaceReply>) => {
@@ -108,7 +136,11 @@ export class BrowserArcFaceService {
     await this.call({ id: 0, type: 'init' }, []);
   }
 
-  private call(req: ArcFaceRequest, transfer: Transferable[], onDetected?: (boxes: Box[]) => void): Promise<BrowserFace[]> {
+  private call(
+    req: ArcFaceRequest,
+    transfer: Transferable[],
+    onDetected?: (boxes: Box[]) => void,
+  ): Promise<BrowserFace[]> {
     const worker = this.worker;
     if (!worker) return Promise.reject(new Error('Face recognition is not running'));
     const id = ++this.nextId;

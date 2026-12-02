@@ -71,8 +71,12 @@ public class SeparateFacePhotoTests(ApiFixture api)
 
         (await client.PutAsJsonAsync("/api/auth/me", new
         {
-            firstName = "Face", lastName = "Split", email, notificationChannel = "Email",
-            birthdate = "1990-05-01", photo = "data:image/jpeg;base64,bmV3",
+            firstName = "Face",
+            lastName = "Split",
+            email,
+            notificationChannel = "Email",
+            birthdate = "1990-05-01",
+            photo = "data:image/jpeg;base64,bmV3",
         })).EnsureSuccessStatusCode();
         var afterUpload = await UserRow(api, user.Id);
         Assert.NotEqual(row.PhotoUrl, afterUpload.PhotoUrl);
@@ -206,8 +210,11 @@ public class SeparateFacePhotoTests(ApiFixture api)
         member.FacePhoto = null;
         var guest = new Registration
         {
-            EventId = ev.Id, Token = Guid.NewGuid(), RegisteredAt = DateTime.Now,
-            ConfirmedAt = DateTime.Now, GuestPhoto = DisplayPhoto,
+            EventId = ev.Id,
+            Token = Guid.NewGuid(),
+            RegisteredAt = DateTime.Now,
+            ConfirmedAt = DateTime.Now,
+            GuestPhoto = DisplayPhoto,
         };
         dbForCheck.Registrations.Add(guest);
         await dbForCheck.SaveChangesAsync();

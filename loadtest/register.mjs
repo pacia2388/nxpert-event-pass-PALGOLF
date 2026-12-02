@@ -11,7 +11,7 @@
 //   C     concurrency             (default 20)
 //   TOKENS_OUT  file to write the created registration tokens to (optional; feeds scan.mjs)
 //
-// Each request uses a unique Senate No. (the dedup key) so every call creates a new registration.
+// Each request uses a unique ID No. (the dedup key) so every call creates a new registration.
 
 import { writeFileSync } from 'node:fs';
 

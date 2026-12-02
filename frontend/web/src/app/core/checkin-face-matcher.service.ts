@@ -58,15 +58,24 @@ export class CheckInFaceMatcher {
 
   constructor() {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === this.preferenceKey(this.eventId) || event.key === this.waitKey(this.eventId) || event.key === null) this.selectEvent(this.eventId);
+      if (
+        event.key === this.preferenceKey(this.eventId) ||
+        event.key === this.waitKey(this.eventId) ||
+        event.key === null
+      )
+        this.selectEvent(this.eventId);
     };
     window.addEventListener('storage', onStorage);
     inject(DestroyRef).onDestroy(() => window.removeEventListener('storage', onStorage));
   }
 
-  private preferenceKey(id: number): string { return 'scanner-local-face:' + id; }
+  private preferenceKey(id: number): string {
+    return 'scanner-local-face:' + id;
+  }
 
-  private waitKey(id: number): string { return 'scanner-local-wait-ms:' + id; }
+  private waitKey(id: number): string {
+    return 'scanner-local-wait-ms:' + id;
+  }
 
   private boundedWait(ms: number): number {
     return Number.isFinite(ms) ? Math.max(100, Math.min(400, Math.round(ms))) : 400;
@@ -76,7 +85,11 @@ export class CheckInFaceMatcher {
     const value = this.boundedWait(ms);
     this.waitMs.set(value);
     this.savedWaits.set(this.eventId, value);
-    try { localStorage.setItem(this.waitKey(this.eventId), String(value)); } catch { /* Use memory. */ }
+    try {
+      localStorage.setItem(this.waitKey(this.eventId), String(value));
+    } catch {
+      /* Use memory. */
+    }
   }
 
   selectEvent(id: number): void {
@@ -87,14 +100,20 @@ export class CheckInFaceMatcher {
       enabled = localStorage.getItem(this.preferenceKey(id)) === 'true';
       const stored = localStorage.getItem(this.waitKey(id));
       wait = stored?.trim() ? this.boundedWait(Number(stored)) : 400;
-    } catch { /* Use memory. */ }
+    } catch {
+      /* Use memory. */
+    }
     this.waitMs.set(wait);
     this.applyPreference(enabled);
   }
 
   setLocalOnly(enabled: boolean): void {
     this.preferences.set(this.eventId, enabled);
-    try { localStorage.setItem(this.preferenceKey(this.eventId), String(enabled)); } catch { /* Use memory. */ }
+    try {
+      localStorage.setItem(this.preferenceKey(this.eventId), String(enabled));
+    } catch {
+      /* Use memory. */
+    }
     this.applyPreference(enabled);
   }
 
@@ -108,8 +127,10 @@ export class CheckInFaceMatcher {
     const s = await this.offlineFace.status(eventId);
     this.status.set(s);
     this.setState(s.usable ? this.preferredPath() : 'off');
-    faceLog.info(`Event ${eventId} face data: model ${s.model ?? 'none'}, ${s.people ?? 'no'} people` +
-      `${s.mismatch ? ' (other model)' : ''}, usable ${s.usable}`);
+    faceLog.info(
+      `Event ${eventId} face data: model ${s.model ?? 'none'}, ${s.people ?? 'no'} people` +
+        `${s.mismatch ? ' (other model)' : ''}, usable ${s.usable}`,
+    );
     return s;
   }
 
@@ -129,7 +150,8 @@ export class CheckInFaceMatcher {
   // failing moves recognition to this device.
   private preferredPath(): FaceMatcherState {
     const slow = this.offline.serverReachable() && this.offline.speed() === 'slow';
-    if (!this.localOnly() && this.offline.online() && !slow && Date.now() >= this.engineDownUntil) return 'server';
+    if (!this.localOnly() && this.offline.online() && !slow && Date.now() >= this.engineDownUntil)
+      return 'server';
     return Date.now() < this.browserFailedUntil ? 'off' : 'device';
   }
 
@@ -143,7 +165,9 @@ export class CheckInFaceMatcher {
           ? 'Face match: this device (slow connection)'
           : 'Face match: this device';
       default:
-        return this.usable() ? 'Face check-in off — use QR' : 'Face check-in off — download event bundle';
+        return this.usable()
+          ? 'Face check-in off — use QR'
+          : 'Face check-in off — download event bundle';
     }
   }
 
@@ -169,7 +193,9 @@ export class CheckInFaceMatcher {
       try {
         const r = await this.recognizeOnServer(eventId, source);
         const ms = Math.round(performance.now() - started);
-        faceLog.frame(`Server: ${r.face ? (r.hit ? `${r.hit.personId} ${r.hit.similarity.toFixed(3)}` : 'no match') : 'no face'} (${ms} ms)`);
+        faceLog.frame(
+          `Server: ${r.face ? (r.hit ? `${r.hit.personId} ${r.hit.similarity.toFixed(3)}` : 'no match') : 'no face'} (${ms} ms)`,
+        );
         if (!this.localOnly()) {
           this.setState('server');
           return { ...r, path: 'server' };
@@ -184,7 +210,9 @@ export class CheckInFaceMatcher {
     try {
       const started = performance.now();
       const r = await this.recognizeHere(eventId, source);
-      faceLog.frame(`Device: ${r.face ? (r.hit ? `${r.hit.personId} ${r.hit.similarity.toFixed(3)}` : 'no match') : 'no face'} (${Math.round(performance.now() - started)} ms)`);
+      faceLog.frame(
+        `Device: ${r.face ? (r.hit ? `${r.hit.personId} ${r.hit.similarity.toFixed(3)}` : 'no match') : 'no face'} (${Math.round(performance.now() - started)} ms)`,
+      );
       this.setState('device');
       return { ...r, path: 'device' };
     } catch (err) {
@@ -198,12 +226,19 @@ export class CheckInFaceMatcher {
   private async recognizeOnServer(eventId: number, source: HTMLVideoElement | HTMLCanvasElement) {
     const blob = await snapshot(source);
     if (this.localOnly()) throw new Error('Switched to local face detection');
-    const res = await firstValueFrom(this.engine.recognize(blob, eventId).pipe(timeout(ENGINE_TIMEOUT_MS)));
+    const res = await firstValueFrom(
+      this.engine.recognize(blob, eventId).pipe(timeout(ENGINE_TIMEOUT_MS)),
+    );
     const largest = [...res.faces].sort((a, b) => area(b.bbox) - area(a.bbox))[0];
     if (!largest) return { face: false, hit: null };
-    const hit = largest.is_match && largest.person
-      ? { personId: largest.person.person_id, name: largest.person.name, similarity: largest.similarity }
-      : null;
+    const hit =
+      largest.is_match && largest.person
+        ? {
+            personId: largest.person.person_id,
+            name: largest.person.name,
+            similarity: largest.similarity,
+          }
+        : null;
     return { face: true, hit };
   }
 
@@ -245,10 +280,12 @@ export class CheckInFaceMatcher {
       this.browser.setGallery(t);
       this.galleryFor = key;
     }
-    const faces = await this.browser.analyze(await createImageBitmap(source), boxes =>
-      onDetected(boxes.sort((a, b) => boxArea(b) - boxArea(a))));
-    return faces.sort((a, b) => boxArea(b.bbox) - boxArea(a.bbox))
-      .map(face => ({ bbox: face.bbox, hit: this.browser.identify(face.embedding) }));
+    const faces = await this.browser.analyze(await createImageBitmap(source), (boxes) =>
+      onDetected(boxes.sort((a, b) => boxArea(b) - boxArea(a))),
+    );
+    return faces
+      .sort((a, b) => boxArea(b.bbox) - boxArea(a.bbox))
+      .map((face) => ({ bbox: face.bbox, hit: this.browser.identify(face.embedding) }));
   }
 
   /** This browser couldn't run the model (then face check-in is off while on the bundle). */
@@ -278,7 +315,7 @@ async function snapshot(source: HTMLVideoElement | HTMLCanvasElement): Promise<B
   const h = source instanceof HTMLVideoElement ? source.videoHeight : source.height;
   const canvas = document.createElement('canvas');
   canvas.width = Math.min(w, 960);
-  canvas.height = Math.round(h * canvas.width / w);
+  canvas.height = Math.round((h * canvas.width) / w);
   canvas.getContext('2d')!.drawImage(source, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('No frame'))), 'image/jpeg', 0.9),

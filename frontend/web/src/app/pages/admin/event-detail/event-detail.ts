@@ -369,13 +369,15 @@ export class EventDetailComponent implements OnInit {
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       void this.offline.refreshBundle(activeId());
     });
-    merge(this.realtime.faceGalleryChanged$, this.realtime.attendeesChanged$).pipe(
-      filter(n => n.eventId === activeId()),
-      debounceTime(300),
-      takeUntilDestroyed(this.destroyRef),
-    ).subscribe(n => {
-      if (n.eventId === activeId()) void this.offline.refreshBundle(n.eventId);
-    });
+    merge(this.realtime.faceGalleryChanged$, this.realtime.attendeesChanged$)
+      .pipe(
+        filter((n) => n.eventId === activeId()),
+        debounceTime(300),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((n) => {
+        if (n.eventId === activeId()) void this.offline.refreshBundle(n.eventId);
+      });
     // Live updates: registrations, confirmations, check-ins (incl. scanner), kit/meal claims and
     // cancellations arrive over the SignalR hub with their full rows, so the Attendance list is
     // patched in place instead of re-fetched — also when another admin made the change.
