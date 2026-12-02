@@ -9,6 +9,8 @@ from app.core.exceptions import CheckInNotFoundError
 from app.services.recognition_service import FaceRecognition
 from app.services.track_state import RecognitionEvent
 
+CAMERA_FACE_REPEAT_SECONDS = 3.0
+
 
 class CheckInSource(StrEnum):
     CAMERA = "camera"
@@ -50,10 +52,8 @@ class PhotoFaceCheckIn:
 class CheckInService:
     """Turns identifications into check-ins (queued for the TV): only matched people.
 
-    Nobody is hidden for long: someone already checked in is queued again every time they
-    come back, and the backend tells the TV they're "already checked in". Only repeats within
-    repeat_seconds of the last sighting are dropped, so a face or a QR pass held in view (or a
-    track that flickers) isn't queued over and over.
+    A visible matched face can queue another result three seconds after its last result.
+    QR and photo repeats still use the longer cooldown measured from the last sighting.
 
     The live camera checks people in only while TV mode is open, that is, while a TV has
     called `mark_display_active` within heartbeat_seconds. Several people identified in
@@ -74,6 +74,7 @@ class CheckInService:
         self._lock = threading.Lock()
         self._check_ins: list[CheckIn] = []
         self._last_seen_at: dict[str, float] = {}
+        self._last_face_result_at: dict[str, float] = {}
         self._session_id = uuid.uuid4().hex
         self._next_sequence = 1
 
@@ -95,7 +96,7 @@ class CheckInService:
     def record_identification(self, event: RecognitionEvent) -> CheckIn | None:
         """Check the person in from the live camera.
 
-        Returns None when TV mode is closed or the person was seen within repeat_seconds.
+        Returns None when TV mode is closed or the last face result was under three seconds ago.
         """
         if not self.is_display_active:
             return None
@@ -154,12 +155,14 @@ class CheckInService:
                 raise CheckInNotFoundError(f"No check-in with sequence {sequence}.")
             self._check_ins.remove(check_in)
             self._last_seen_at.pop(check_in.person_id, None)
+            self._last_face_result_at.pop(check_in.person_id, None)
 
     def reset(self) -> None:
         """Start a new session: clear the queue and let everyone check in again."""
         with self._lock:
             self._check_ins.clear()
             self._last_seen_at.clear()
+            self._last_face_result_at.clear()
             self._session_id = uuid.uuid4().hex
             self._next_sequence = 1
 
@@ -173,11 +176,19 @@ class CheckInService:
     ) -> CheckIn | None:
         now = self._clock()
         with self._lock:
-            last = self._last_seen_at.get(person_id)
-            # Every sighting counts, so something that stays in view never comes due again.
+            if source is CheckInSource.CAMERA:
+                last = self._last_face_result_at.get(person_id)
+                if last is not None and now - last < CAMERA_FACE_REPEAT_SECONDS:
+                    return None
+            else:
+                last = self._last_seen_at.get(person_id)
+                self._last_seen_at[person_id] = now
+                if last is not None and now - last < self._repeat_seconds:
+                    return None
+
             self._last_seen_at[person_id] = now
-            if last is not None and now - last < self._repeat_seconds:
-                return None
+            if source is CheckInSource.CAMERA:
+                self._last_face_result_at[person_id] = now
             check_in = CheckIn(
                 sequence=self._next_sequence,
                 person_id=person_id,

@@ -75,6 +75,10 @@ write endpoints are Captain-only on the server. A Participant in no team sees "Y
 ² The `/mail-planner` page opens for any non-merchant user, but the mail-plan API is Admin-only.
 ³ UI only. The participant API endpoints still accept a Captain token (see Known security gaps).
 
+The offline bundle and `/api/face-models` downloads require an admin or a user with
+**Can confirm registrations**. For model downloads, the API authenticates to the engine with
+`X-Face-Engine-Key`.
+
 Callers outside the role system:
 
 | Caller | Access | How |

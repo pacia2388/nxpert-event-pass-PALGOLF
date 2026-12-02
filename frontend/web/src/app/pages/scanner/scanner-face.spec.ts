@@ -1,17 +1,21 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
-import { NEVER } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { BeepService } from '../../core/beep.service';
 import { CheckInFaceMatcher } from '../../core/checkin-face-matcher.service';
 import { FaceDataNotices } from '../../core/face-data-notices';
+import { OfflineBundle } from '../../core/models';
 import { OfflineService } from '../../core/offline.service';
 import { RealtimeService } from '../../core/realtime.service';
 import { ScannerComponent } from './scanner';
 
-describe('scanner face input', () => {
+describe('scanner check-in', () => {
   const recognize = vi.fn();
+  const checkIn = vi.fn();
+  const localCheckIn = vi.fn();
+  const preferBundle = vi.fn();
   const matched = {
     face: true,
     hit: { personId: 'u7', name: 'Guest', similarity: 0.9 },
@@ -22,15 +26,27 @@ describe('scanner face input', () => {
 
   beforeEach(() => {
     recognize.mockReset();
+    checkIn.mockReset().mockReturnValue(of({ status: 'valid' }));
+    localCheckIn.mockReset().mockResolvedValue({ status: 'valid' });
+    preferBundle.mockReset().mockReturnValue(false);
     TestBed.configureTestingModule({
       providers: [
-        { provide: ApiService, useValue: {} },
+        { provide: ApiService, useValue: { checkIn } },
         { provide: ActivatedRoute, useValue: {} },
         { provide: FaceDataNotices, useValue: { watch() {} } },
         { provide: MatDialog, useValue: {} },
         { provide: BeepService, useValue: { beep() {} } },
         { provide: CheckInFaceMatcher, useValue: { recognize } },
-        { provide: OfflineService, useValue: { online: () => false, pending: () => 0 } },
+        {
+          provide: OfflineService,
+          useValue: {
+            online: () => true,
+            pending: () => 0,
+            preferBundle,
+            localCheckIn,
+            recordResponseTime: vi.fn(),
+          },
+        },
         {
           provide: RealtimeService,
           useValue: {
@@ -72,6 +88,25 @@ describe('scanner face input', () => {
       expect(checkIn).toHaveBeenCalledTimes(1);
     });
   }
+
+  it('uses the saved bundle only while slow and keeps the API available without it', async () => {
+    preferBundle.mockReturnValue(true);
+    const saved = { registrations: [] } as unknown as OfflineBundle;
+    scanner['bundle'] = saved;
+    await scanner['checkToken']('offline-pass', -1);
+    expect(localCheckIn).toHaveBeenCalledWith(5, 'offline-pass', expect.anything());
+    expect(checkIn).not.toHaveBeenCalled();
+
+    scanner['bundle'] = null;
+    await scanner['checkToken']('no-bundle-pass', -1);
+    expect(checkIn).toHaveBeenCalledWith('no-bundle-pass', expect.anything());
+
+    scanner['bundle'] = saved;
+    preferBundle.mockReturnValue(false);
+    await scanner['checkToken']('fast-pass', -1);
+    expect(checkIn).toHaveBeenCalledWith('fast-pass', expect.anything());
+    expect(localCheckIn).toHaveBeenCalledTimes(1);
+  });
 
   it('ignores a recognition result that arrives after a QR scan wins', async () => {
     scanner.mode.set('auto');

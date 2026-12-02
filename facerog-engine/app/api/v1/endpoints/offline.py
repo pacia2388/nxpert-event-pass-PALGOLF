@@ -5,24 +5,36 @@ reached, so they need the exact files. Templates come from the backend, which sa
 """
 
 import hashlib
+import secrets
 from functools import lru_cache
 from pathlib import Path as FilePath
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Header, HTTPException, Path
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from app.api.dependencies import get_enrollment_service, get_settings_dependency
 from app.core.config import Settings
 from app.core.exceptions import EngineError
+from app.repositories.backend_gallery import KEY_HEADER
 from app.services.enrollment_service import EnrollmentService
 
-router = APIRouter(tags=["offline"])
-
 SettingsDependency = Annotated[Settings, Depends(get_settings_dependency)]
-# The browser asks for /models/{file}?v=<sha256>, so a changed file is a new URL.
-MODEL_CACHE_CONTROL = "public, max-age=31536000, immutable"
+MODEL_CACHE_CONTROL = "private, max-age=31536000, immutable"
+
+
+def require_model_key(
+    settings: SettingsDependency, key: Annotated[str, Header(alias=KEY_HEADER)] = ""
+) -> None:
+    expected = settings.backend_api_key
+    if not expected:
+        raise HTTPException(status_code=404, detail="Model downloads are not configured.")
+    if not secrets.compare_digest(key.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="A valid face engine key is required.")
+
+
+router = APIRouter(tags=["offline"], dependencies=[Depends(require_model_key)])
 
 
 class ModelFileNotFoundError(EngineError):
@@ -63,7 +75,8 @@ def _sha256(path: FilePath) -> str:
 
 @router.get("/models", response_model=ModelManifest)
 def model_manifest(
-    settings: SettingsDependency, enrollment: Annotated[EnrollmentService, Depends(get_enrollment_service)]
+    settings: SettingsDependency,
+    enrollment: Annotated[EnrollmentService, Depends(get_enrollment_service)],
 ) -> ModelManifest:
     """Which model files to download, their sizes (progress) and SHA-256 (version)."""
     files = [

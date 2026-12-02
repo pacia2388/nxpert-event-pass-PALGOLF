@@ -26,8 +26,12 @@ public interface IFaceEngine
 /// Calls the face recognition engine (facerog-engine, ArcFace) at <c>POST /api/v1/embed</c>.
 /// Unavailable while <c>FaceEngine:BaseUrl</c> is empty or the engine can't be reached.
 /// </summary>
-public class FaceEngineClient(HttpClient http, IConfiguration config, ILogger<FaceEngineClient> log) : IFaceEngine
+public class FaceEngineClient(HttpClient http, IConfiguration config, ILogger<FaceEngineClient> log,
+    IHttpClientFactory clients) : IFaceEngine
 {
+    public const string KeyHeader = "X-Face-Engine-Key";
+    public const string ModelsClientName = "FaceEngineModels";
+
     public async Task<FaceEmbedResult> EmbedAsync(string photo, CancellationToken ct = default)
     {
         var baseUrl = config["FaceEngine:BaseUrl"];
@@ -68,12 +72,10 @@ public class FaceEngineClient(HttpClient http, IConfiguration config, ILogger<Fa
 
     public async Task<string?> ModelAsync(CancellationToken ct = default)
     {
-        var baseUrl = config["FaceEngine:BaseUrl"];
-        if (string.IsNullOrWhiteSpace(baseUrl)) return null;
         try
         {
-            using var res = await http.GetAsync($"{baseUrl.TrimEnd('/')}/api/v1/models", ct);
-            if (!res.IsSuccessStatusCode) return null;
+            using var res = await OpenModelAsync(null, ct);
+            if (res is null || !res.IsSuccessStatusCode) return null;
             using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
             return doc.RootElement.GetProperty("embedding_model").GetString();
         }
@@ -83,6 +85,20 @@ public class FaceEngineClient(HttpClient http, IConfiguration config, ILogger<Fa
             log.LogWarning(ex, "Face engine model lookup failed");
             return null;
         }
+    }
+
+    public async Task<HttpResponseMessage?> OpenModelAsync(string? file, CancellationToken ct)
+    {
+        var baseUrl = config["FaceEngine:BaseUrl"];
+        var key = config["FaceEngine:ApiKey"];
+        if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(key)) return null;
+
+        var url = $"{baseUrl.TrimEnd('/')}/api/v1/models";
+        if (file is not null) url += "/" + Uri.EscapeDataString(file);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Add(KeyHeader, key);
+        return await clients.CreateClient(ModelsClientName)
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
     }
 
     // Photos are stored as "data:image/png;base64,...". The engine accepts jpeg/png/webp/bmp.

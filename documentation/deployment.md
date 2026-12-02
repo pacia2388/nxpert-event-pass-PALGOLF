@@ -163,7 +163,9 @@ Face Engine `FRE_BACKEND_API_KEY`):
 py -3.13 -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-Do not reuse the key from the repo; treat it as compromised.
+Do not reuse the key from the repo; treat it as compromised. The app API uses the same key to
+stream offline model files from the engine. Browsers download models through the authenticated
+app API. Deploy the engine, API and web app together for the offline download change.
 
 ### 1.4 IIS site
 

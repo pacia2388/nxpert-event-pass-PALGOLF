@@ -3,7 +3,23 @@
 Checks that `BrowserArcFaceService` (`src/app/core/arcface/`) gives the same embeddings as the
 face engine. Pass: cosine ≥ 0.99 for every photo, and the same person matched.
 
-## Prepare
+## Command-line check
+
+From `frontend/web` with frontend dependencies, the face engine virtual environment, and both ONNX
+weights installed, run the parity script with one or more local test portraits. Use a different
+person for each input if you want to compare recognition across a gallery.
+
+```powershell
+node scripts/arcface-parity.mjs --browser "C:/Program Files/Google/Chrome/Application/chrome.exe" C:/test-data/portrait.jpg
+```
+
+Use `--python` to point to another engine Python environment. Omit `--browser` to use Playwright's
+installed Chromium. The script uses the engine's embedding and matcher and the browser's production
+worker with the same model files. It tests the original, mirrored, dim, tilted, and smaller view of
+each portrait. It prints cosine and pass/fail for each case. Photos and embeddings stay in memory on
+the local machine.
+
+## Manual setup
 
 1. Start the face engine, the API and the web app (`ng serve`).
 2. Sign in as an admin, open an event's scanner and download the face models on this PC

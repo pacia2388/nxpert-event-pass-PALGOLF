@@ -358,59 +358,64 @@ class TrackingService:
 
     def _recognize_due_tracks(self, frame: np.ndarray, states: list[TrackState]) -> None:
         wait_until_steady = self._detection_mode is DetectionMode.STEADY
-        due = [
+        visible = [
             state for state in states
             if state.detection is not None
             and state.detection.score >= self._config.tracker.high_threshold
             and (not wait_until_steady or state.is_steady(self._config.steady_max_speed))
-            and state.is_recognition_due(
+        ]
+        due = [
+            state for state in visible
+            if state.is_recognition_due(
                 self._frame_index,
                 self._config.recognition_interval_frames,
                 self._config.reverify_interval_frames,
             )
         ]
-        if not due:
-            return
-        # New faces first, then whoever has waited longest; the others stay due for the next frame.
-        due.sort(key=lambda state: state.last_recognized_frame or 0)
-        due = due[: self._config.recognition_max_faces_per_frame]
-        analyzed = self._analyzer.embed_detections(frame, [state.detection for state in due])
-        for state, face in zip(due, analyzed, strict=True):
-            weight = face.head_pose.frontal_score * face.detection.score
-            track_embedding = state.add_embedding(face.embedding, weight)
-            previous = state.identification
-            current = self._recognition_service.identify_embedding(track_embedding, self._event_id)
-            state.identification = _keep_established_identity(previous, current)
-            state.last_recognized_frame = self._frame_index
-            state.recognition_count += 1
-            self._publish_identification(state, previous)
+        if due:
+            # New faces first, then whoever has waited longest.
+            due.sort(key=lambda state: state.last_recognized_frame or 0)
+            due = due[: self._config.recognition_max_faces_per_frame]
+            analyzed = self._analyzer.embed_detections(frame, [state.detection for state in due])
+            for state, face in zip(due, analyzed, strict=True):
+                weight = face.head_pose.frontal_score * face.detection.score
+                track_embedding = state.add_embedding(face.embedding, weight)
+                previous = state.identification
+                current = self._recognition_service.identify_embedding(track_embedding, self._event_id)
+                state.identification = _keep_established_identity(previous, current)
+                state.last_recognized_frame = self._frame_index
+                state.recognition_count += 1
+                self._log_identification(state, previous)
 
-    def _publish_identification(self, state: TrackState, previous: Identification | None) -> None:
-        """Log new identities, and report each track's match to the listener once.
+        # Visible tracks supply repeat sightings without extra ArcFace inference.
+        if self._on_identified is not None:
+            for state in visible:
+                current = state.identification
+                if current is not None and current.person is not None:
+                    self._on_identified(self._recognition_event(state, current))
 
-        A face that stays in view is reported once; leaving and coming back starts a new track,
-        so the person is reported (and shown) again. If the listener declines (TV closed), the
-        track is offered again on its next re-check.
-        """
+    def _log_identification(self, state: TrackState, previous: Identification | None) -> None:
         current = state.identification
         if current is None or current.person is None:
             return
-        person = current.person
-        event = RecognitionEvent(
-            time.time(), state.track_id, person.person_id, person.name, current.similarity
+        if previous is not None and previous.person is not None and (
+            previous.person.person_id == current.person.person_id
+        ):
+            return
+        event = self._recognition_event(state, current)
+        with self._lock:
+            self._events.append(event)
+        logger.info(
+            "Track %d identified as %s (%.3f)", state.track_id, event.person_id, event.similarity
         )
-        is_same_person = previous is not None and previous.person is not None and (
-            previous.person.person_id == person.person_id
+
+    @staticmethod
+    def _recognition_event(state: TrackState, identification: Identification) -> RecognitionEvent:
+        person = identification.person
+        assert person is not None
+        return RecognitionEvent(
+            time.time(), state.track_id, person.person_id, person.name, identification.similarity
         )
-        if not is_same_person:
-            with self._lock:
-                self._events.append(event)
-            logger.info(
-                "Track %d identified as %s (%.3f)", state.track_id, person.person_id, current.similarity
-            )
-        if self._on_identified is not None and state.reported_person_id != person.person_id:
-            if self._on_identified(event) is not None:
-                state.reported_person_id = person.person_id
 
     def _forget_expired_tracks(self) -> None:
         horizon = self._config.tracker.buffer_frames

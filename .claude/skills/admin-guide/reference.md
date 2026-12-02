@@ -531,6 +531,10 @@ same pass or face in front of the camera shows its message again after a short p
 
 ### Face check-in tips
 
+Face TV can show the same recognized person again after **3 seconds** in server and offline modes,
+including while they stay at the camera. Repeat results show **Already checked in** after
+attendance has been recorded.
+
 **Face** and **Auto** need the **event bundle** saved in this browser first (**Download event
 bundle** on the event page, or **Import bundle**); until then they are greyed out with a link to
 the event page, and QR scanning works as usual. The label next to the camera says where faces are

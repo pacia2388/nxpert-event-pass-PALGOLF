@@ -63,7 +63,10 @@ builder.Services.AddScoped<MailPlanAudience>();
 builder.Services.AddScoped<MailPlanDispatcher>();
 builder.Services.AddSingleton<PastedImageFetcher>();
 // Second opinion on duplicate faces; a slow engine must not hold up registration for long.
-builder.Services.AddHttpClient<IFaceEngine, FaceEngineClient>(c => c.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHttpClient<FaceEngineClient>(c => c.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddTransient<IFaceEngine>(sp => sp.GetRequiredService<FaceEngineClient>());
+builder.Services.AddHttpClient(FaceEngineClient.ModelsClientName, c => c.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHostedService<FaceEmbeddingBackfill>();
 builder.Services.AddHostedService<MailPlanScheduler>();
 var viberSettings = builder.Configuration.GetSection("Viber").Get<ViberSettings>() ?? new ViberSettings();

@@ -7,12 +7,12 @@ const at = (personId: string | null, timeMs: number, x = 100): Sighting => ({
 });
 
 describe('MatchConfirmer', () => {
-  it('confirms the same person on 3 steady frames, once', () => {
+  it('confirms the same person after 3 steady frames and while they stay steady', () => {
     const c = new MatchConfirmer();
     expect(c.push(at('a', 0))).toBeNull();
     expect(c.push(at('a', 100))).toBeNull();
     expect(c.push(at('a', 200))).toBe('a');
-    expect(c.push(at('a', 300))).toBeNull();
+    expect(c.push(at('a', 300))).toBe('a');
   });
 
   it('starts over when the person changes or no one matches', () => {

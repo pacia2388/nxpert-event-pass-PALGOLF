@@ -50,17 +50,28 @@ def test_person_coming_back_is_queued_again() -> None:
     assert service.record_identification(_event("alice", track_id=2)).sequence == 2
 
 
-def test_repeat_window_counts_from_the_last_sighting() -> None:
+def test_face_repeat_window_counts_from_the_last_result() -> None:
     clock = FakeClock()
     service = _open_tv_service(clock)
-    service.record_identification(_event("alice"))
-    for _ in range(3):  # seen again every few seconds: still the same visit
+    assert service.record_identification(_event("alice")) is not None
+    for _ in range(2):
+        clock.now += 1
+        assert service.record_identification(_event("alice")) is None
+    clock.now += 1
+    assert service.record_identification(_event("alice")).sequence == 2
+
+
+def test_qr_repeat_window_still_counts_from_the_last_sighting() -> None:
+    clock = FakeClock()
+    service = _open_tv_service(clock)
+    service.record_qr_code("pass")
+    for _ in range(3):
         clock.now += 6
         service.mark_display_active()
-        assert service.record_identification(_event("alice", track_id=2)) is None
+        assert service.record_qr_code("pass") is None
     clock.now += 11
     service.mark_display_active()
-    assert service.record_identification(_event("alice", track_id=3)) is not None
+    assert service.record_qr_code("pass").sequence == 2
 
 
 def test_record_identification_while_tv_closed_checks_no_one_in() -> None:

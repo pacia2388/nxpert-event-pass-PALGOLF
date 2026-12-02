@@ -175,24 +175,40 @@ def test_engine_no_longer_serves_event_templates(client: TestClient) -> None:
 
 
 def test_offline_model_files_are_listed_and_served(client: TestClient, settings: Settings) -> None:
+    settings.backend_api_key = "model-test-key"
+    headers = {"X-Face-Engine-Key": settings.backend_api_key}
     settings.model_dir.mkdir(parents=True, exist_ok=True)
     settings.detector_model_path.write_bytes(b"detector")
     settings.embedder_model_path.write_bytes(b"embedder!")
 
-    manifest = client.get("/api/v1/models").json()
+    manifest = client.get("/api/v1/models", headers=headers).json()
     assert {(f["role"], f["size"], f["sha256"]) for f in manifest["files"]} == {
         ("detector", 8, hashlib.sha256(b"detector").hexdigest()),
         ("embedder", 9, hashlib.sha256(b"embedder!").hexdigest()),
     }
-    response = client.get(f"/api/v1/models/{settings.embedder_model_file}?v=abc")
+    response = client.get(f"/api/v1/models/{settings.embedder_model_file}?v=abc", headers=headers)
     assert response.content == b"embedder!"
-    assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert response.headers["cache-control"] == "private, max-age=31536000, immutable"
     assert response.headers["etag"] == f'"{hashlib.sha256(b"embedder!").hexdigest()}"'
 
 
-def test_only_configured_model_files_are_served(client: TestClient) -> None:
-    assert client.get("/api/v1/models/..%2F..%2F.env").status_code == 404
-    assert client.get("/api/v1/models/other.onnx").status_code == 404
+def test_offline_model_downloads_require_the_server_key(
+    client: TestClient, settings: Settings
+) -> None:
+    paths = ("/api/v1/models", f"/api/v1/models/{settings.detector_model_file}")
+    for path in paths:
+        assert client.get(path).status_code == 404
+    settings.backend_api_key = "model-test-key"
+    for path in paths:
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers={"X-Face-Engine-Key": "wrong"}).status_code == 401
+
+
+def test_only_configured_model_files_are_served(client: TestClient, settings: Settings) -> None:
+    settings.backend_api_key = "model-test-key"
+    headers = {"X-Face-Engine-Key": settings.backend_api_key}
+    assert client.get("/api/v1/models/..%2F..%2F.env", headers=headers).status_code == 404
+    assert client.get("/api/v1/models/other.onnx", headers=headers).status_code == 404
 
 
 def test_embed_returns_normalized_vector_and_threshold(client: TestClient) -> None:

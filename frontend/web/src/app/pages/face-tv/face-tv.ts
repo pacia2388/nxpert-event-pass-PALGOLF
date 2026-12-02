@@ -105,6 +105,7 @@ const BANNER_NOTICE_MS = 6000;
 // pass or person is ignored after their result, and how many unmatched looks make a face "unknown".
 const CAMERA_IDLE_WAIT_MS = 400;
 const LOCAL_REPEAT_MS = 10 * 1000;
+const LOCAL_FACE_REPEAT_MS = 3 * 1000;
 const LOCAL_UNKNOWN_FRAMES = 6;
 
 function loadBannerFit(): BannerFit {
@@ -204,6 +205,7 @@ type TvResult = Omit<CheckInResult, 'status'> & {
 // null until the backend has recorded (or refused) the check-in.
 interface TvItem {
   sequence: number;
+  personId?: string;
   name: string;
   photo: string;
   result: TvResult | null;
@@ -866,23 +868,23 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     }
   }
 
-  // The same pass / person is handled once per LOCAL_REPEAT_MS.
-  private recentlyHandled(key: string): boolean {
+  private recentlyHandled(key: string, repeatMs = LOCAL_REPEAT_MS): boolean {
     const now = Date.now();
     if ((this.localRecent.get(key) ?? 0) > now) return true;
-    this.localRecent.set(key, now + LOCAL_REPEAT_MS);
+    this.localRecent.set(key, now + repeatMs);
     return false;
   }
 
   private addLocal(personId: string, name: string): void {
-    if (this.recentlyHandled(personId)) return;
+    const repeatMs = personId.startsWith('q') ? LOCAL_REPEAT_MS : LOCAL_FACE_REPEAT_MS;
+    if (this.recentlyHandled(personId, repeatMs)) return;
     const checkIn: EngineCheckIn = {
       sequence: --this.localSequence,
       person: { person_id: personId, name, photo_url: '' },
       similarity: 0,
       checked_in_at: Date.now() / 1000,
     };
-    this.waiting.update((list) => [...list, this.toItem(checkIn)]);
+    if (!this.enqueueCheckIns([checkIn]).length) return;
     this.showNext();
     void this.record(checkIn).then(() => this.loadAttendees());
   }
@@ -1358,9 +1360,9 @@ export class FaceTvComponent implements OnInit, OnDestroy {
       this.skipEngineBacklog = false;
       // People join the queue right away, in the order they were recognized; the backend's answers
       // fill in as they arrive, without holding up the next poll.
-      if (fresh.length) {
-        this.waiting.update((list) => [...list, ...fresh.map((c) => this.toItem(c))]);
-        void Promise.all(fresh.map((c) => this.record(c))).then(() => this.loadAttendees());
+      const queued = this.enqueueCheckIns(fresh);
+      if (queued.length) {
+        void Promise.all(queued.map((c) => this.record(c))).then(() => this.loadAttendees());
       }
       this.showNext();
     } catch {
@@ -1370,6 +1372,23 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     }
   }
 
+  private enqueueCheckIns(checkIns: EngineCheckIn[]): EngineCheckIn[] {
+    if (!checkIns.length) return [];
+    const waiting = new Set(this.waiting().map((item) => item.personId));
+    const current = this.current();
+    if (current?.personId && !current.result) waiting.add(current.personId);
+    const queued = checkIns.filter(({ person }) => {
+      const id = person.person_id;
+      if (id.startsWith('q')) return true;
+      if (waiting.has(id)) return false;
+      waiting.add(id);
+      return true;
+    });
+    if (queued.length)
+      this.waiting.update((list) => [...list, ...queued.map((c) => this.toItem(c))]);
+    return queued;
+  }
+
   // Recognition supplies identity only. Wait for the API's chosen display photo for every mode;
   // the face capture used for recognition is never shown.
   private toItem(checkIn: EngineCheckIn): TvItem {
@@ -1377,6 +1396,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     const isQr = person.person_id.startsWith('q');
     return {
       sequence: checkIn.sequence,
+      personId: person.person_id,
       name: person.name || (isQr ? 'QR pass' : 'Guest'),
       photo: '',
       result: null,

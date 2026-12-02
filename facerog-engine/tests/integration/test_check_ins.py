@@ -125,16 +125,28 @@ def _leave_view(settings: Settings, tracking) -> None:
         tracking.process_frame(np.zeros((400, 800, 3), dtype=np.uint8))
 
 
-def test_person_staying_in_view_is_queued_once(
-    settings: Settings, client: TestClient, two_face_container: ServiceContainer
+def test_person_staying_in_view_reappears_after_three_seconds(
+    client: TestClient, two_face_container: ServiceContainer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tracking = two_face_container.tracking_service
+    now = 1000.0
+    monkeypatch.setattr(two_face_container.check_in_service, "_clock", lambda: now)
+    frame = _two_people_frame()
     _open_tv(client)
-    for _ in range(settings.reverify_interval_frames * 2 + 1):
-        tracking.process_frame(_two_people_frame())
+    tracking.process_frame(frame)
 
-    names = [c["person"]["name"] for c in client.get("/api/v1/check-ins").json()["check_ins"]]
-    assert names == ["Red Person"]
+    for now in (1001.0, 1002.99):
+        tracking.process_frame(frame)
+    first = client.get("/api/v1/check-ins").json()["check_ins"]
+    assert len(first) == 1
+
+    now = 1003.0
+    tracking.process_frame(frame)
+    results = client.get("/api/v1/check-ins").json()["check_ins"]
+    assert [c["person"]["name"] for c in results] == ["Red Person", "Red Person"]
+    assert results[0]["track_id"] == results[1]["track_id"]
+    assert results[1]["sequence"] == results[0]["sequence"] + 1
+    assert tracking.get_snapshot().tracks[0].recognition_count == 1
 
 
 def test_removed_check_in_returns_when_person_comes_back(
@@ -158,21 +170,21 @@ def test_removed_check_in_returns_when_person_comes_back(
 
 
 def test_checked_in_person_coming_back_is_queued_again(
-    settings: Settings, gallery_source: FakeGallerySource
+    settings: Settings, gallery_source: FakeGallerySource, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Already checked in never hides someone: the TV shows them again as "already checked in"."""
-    instant = settings.model_copy(update={"check_in_repeat_seconds": 0})
     still = FaceAnalyzer(FakeDetector(), FakeEmbedder(), min_face_size_pixels=10)
     live = FaceAnalyzer(TwoSidedDetector(), FakeEmbedder(), min_face_size_pixels=10)
-    container = wire_services(instant, still, live, gallery_source)
+    container = wire_services(settings, still, live, gallery_source)
     container.enrollment_service.sync_gallery(1)
     tracking = container.tracking_service
+    now = 1000.0
+    monkeypatch.setattr(container.check_in_service, "_clock", lambda: now)
 
-    for _ in range(2):
+    for now in (1000.0, 1003.0):
         container.check_in_service.mark_display_active()
         for _ in range(2):  # a new track is confirmed on its second frame
             tracking.process_frame(_two_people_frame())
-        _leave_view(instant, tracking)
+        _leave_view(settings, tracking)
 
     assert [c.name for c in container.check_in_service.list_check_ins()] == ["Red Person", "Red Person"]
 

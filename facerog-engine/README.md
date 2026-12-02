@@ -53,6 +53,8 @@ copy .env.example .env               # Windows   (Linux/macOS: cp .env.example .
 
 `.env`, `.env.local` and the weights are git-ignored, so a fresh clone needs these steps. Put
 `FRE_BACKEND_API_KEY` in `.env.local`; it must match `FaceEngine:ApiKey` in the API config.
+The same server key protects the model manifest and model files. Browser downloads go through
+the authenticated Event Registration API's `/api/face-models` routes.
 
 GPU: replace `onnxruntime` with `onnxruntime-directml` (Windows, no CUDA install needed)
 or `onnxruntime-gpu` (CUDA 12 + cuDNN 9). For a lightweight CPU setup, use
@@ -111,10 +113,10 @@ A check-in screen for a TV or projector. Press **F** or click **Fullscreen**.
   It lists the next three people (photo, name and a **✓ Checked in** status, since people in line are
   already checked in) and *+N more* beyond that. It disappears when no one is waiting, so a single
   person gets the whole screen with no queue.
-- Nobody is hidden: a person (or QR pass) who comes back is shown again, and the backend's answer
-  makes the TV say **✓ Already checked in**. Someone who stays in view is shown once; they're shown
-  again after being out of view for `FRE_CHECK_IN_REPEAT_SECONDS` (10). **New session** (top right,
-  hidden in fullscreen) clears the queue.
+- A matched face can appear again after **3 seconds**, including while the person stays in view.
+  PALGOLF shows **Already checked in** when attendance was recorded earlier. QR and photo repeats
+  use `FRE_CHECK_IN_REPEAT_SECONDS` (10 by default). **New session** (top right, hidden in
+  fullscreen) clears the queue.
 - **Detection mode** (TV buttons *Steady* / *Continuous*, `FRE_DETECTION_MODE`, or
   `POST /api/v1/stream/detection` with `{"mode": "steady"|"continuous"}`):
   - `steady` (default): a face is identified only once the person stands or moves a little, not while

@@ -55,8 +55,6 @@ class TrackState:
     detection: DetectedFace | None = None
     head_pose: HeadPose = HeadPose(0.0, 0.0, 0.0)
     identification: Identification | None = None
-    # The person this track was already reported as, so a face that stays in view is shown once.
-    reported_person_id: str | None = None
     trajectory: deque[tuple[float, float]] = field(init=False)
     _motion: deque[tuple[float, np.ndarray]] = field(init=False)
     _embeddings: deque[Embedding] = field(init=False)

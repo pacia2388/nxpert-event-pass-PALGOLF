@@ -6,8 +6,9 @@ import {
   savedRuntime,
   storeRuntime,
 } from './arcface/ort-runtime';
-import { Injectable } from '@angular/core';
-import { FACE_ENGINE_BASE } from './config';
+import { Injectable, inject } from '@angular/core';
+import { AuthService } from './auth.service';
+import { API_BASE } from './config';
 import { OfflineFaceData, OfflineFaceTemplates } from './models';
 
 // Model files are the same for every event (kept once per PC); face data is per event.
@@ -114,8 +115,20 @@ async function readAll(
  */
 @Injectable({ providedIn: 'root' })
 export class OfflineFaceService {
-  private url(path: string): string {
-    return `${FACE_ENGINE_BASE}/api/v1${path}`;
+  private auth = inject(AuthService);
+
+  private modelUrl(path = ''): string {
+    return `${API_BASE}/api/face-models${path}`;
+  }
+
+  private fetchModel(url: string | URL, options: RequestInit): Promise<Response> {
+    const token = this.auth.token;
+    if (!token) throw new Error('Sign in to download the face engine model.');
+    return fetch(url, {
+      ...options,
+      headers: { Authorization: `Bearer ${token}` },
+      redirect: 'error',
+    });
   }
 
   // ---- Event face data ----
@@ -239,7 +252,7 @@ export class OfflineFaceService {
 
   // What downloadModels would fetch: files missing here or changed on the engine.
   private async plan(full = false) {
-    const res = await fetch(this.url('/models'), {
+    const res = await this.fetchModel(this.modelUrl(), {
       signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`Face engine answered ${res.status}`);
@@ -248,15 +261,16 @@ export class OfflineFaceService {
     const cache = await caches.open(MODEL_CACHE);
     const old = await this.manifest(cache);
 
-    const todo: { file: string; url: string; size: number }[] = [];
+    const todo: { file: string; url: string; size: number; model: boolean }[] = [];
     for (const f of engine.files) {
       const same = old?.files.some((o) => o.file === f.file && o.sha256 === f.sha256);
-      // ?v= lets the browser's HTTP cache keep each version for good (immutable on the engine).
+      // A distinct version URL lets the browser cache each set of weights.
       if (full || !same || !(await cache.match(key(f.file))))
         todo.push({
           file: f.file,
-          url: this.url(`/models/${encodeURIComponent(f.file)}?v=${f.sha256}`),
+          url: this.modelUrl(`/${encodeURIComponent(f.file)}?v=${f.sha256}`),
           size: f.size,
+          model: true,
         });
     }
     const oldFinder = old?.files.filter((f) => f.role === FACE_API_ROLE) ?? [];
@@ -271,7 +285,12 @@ export class OfflineFaceService {
           .then((t) => t.trimStart().startsWith('<')));
       if (full || !oldFinder.some((f) => f.file === file) || !saved || isPage)
         // Against the app's base, not the page (/admin/events/5 would get index.html back).
-        todo.push({ file, url: new URL(`face-models/${file}`, document.baseURI).href, size: 0 });
+        todo.push({
+          file,
+          url: new URL(`face-models/${file}`, document.baseURI).href,
+          size: 0,
+          model: false,
+        });
     }
     return { engine, cache, oldFinder, todo };
   }
@@ -300,7 +319,8 @@ export class OfflineFaceService {
     for (const f of todo) {
       const url = new URL(f.url, document.baseURI);
       if (full) url.searchParams.set('ngsw-bypass', '1');
-      const r = await fetch(url, { signal, cache: full ? 'reload' : 'default' });
+      const options: RequestInit = { signal, cache: full ? 'reload' : 'default' };
+      const r = await (f.model ? this.fetchModel(url, options) : fetch(url, options));
       if (!r.ok || !r.body || r.headers.get('content-type')?.includes('text/html'))
         throw new Error(`Could not download ${f.file}`);
       const bytes = await readAll(

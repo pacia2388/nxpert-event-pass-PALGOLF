@@ -19,7 +19,7 @@ namespace EventRegistration.Api.Controllers;
 [AllowAnonymous]
 public class FaceEngineController : ControllerBase
 {
-    public const string KeyHeader = "X-Face-Engine-Key";
+    public const string KeyHeader = FaceEngineClient.KeyHeader;
 
     private readonly AppDbContext _db;
     private readonly IConfiguration _config;

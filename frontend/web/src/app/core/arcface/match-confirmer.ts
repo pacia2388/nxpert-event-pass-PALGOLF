@@ -14,34 +14,31 @@ export interface Sighting {
 /**
  * Confirms one face's match: the same person on `frames` consecutive frames while the face is
  * steady (moving at most `maxSpeed` face widths per second, side-ways or toward the camera).
- * Each person is confirmed once until `reset()` (the face left the view).
+ * The caller decides when to show another check-in result for a confirmed person.
  * Pass `maxSpeed = Infinity` for the engine's "continuous" mode.
  */
 export class MatchConfirmer {
   private seen: Sighting[] = [];
-  private reported: string | null = null;
 
   constructor(
     private readonly frames = STEADY_FRAMES,
     private readonly maxSpeed = STEADY_MAX_SPEED,
   ) {}
 
-  /** Returns the person the first time they are confirmed, else null. */
+  /** Returns the person whenever the recent sightings establish a steady match. */
   push(sighting: Sighting): string | null {
     const id = sighting.personId;
     if (id === null || id !== this.seen.at(-1)?.personId) this.seen = [];
     if (id === null) return null;
     this.seen = [...this.seen, sighting].slice(-this.frames);
-    if (this.seen.length < this.frames || this.reported === id || this.speed() > this.maxSpeed) {
+    if (this.seen.length < this.frames || this.speed() > this.maxSpeed) {
       return null;
     }
-    this.reported = id;
     return id;
   }
 
   reset(): void {
     this.seen = [];
-    this.reported = null;
   }
 
   /** TrackState.speed: centre shift plus width change, in face widths per second. */

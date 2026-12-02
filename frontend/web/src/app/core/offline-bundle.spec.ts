@@ -1,13 +1,15 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
-import { throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { ApiService } from './api.service';
+import { AuthService } from './auth.service';
 import { OfflineService } from './offline.service';
-import { OfflineFaceService } from './offline-face.service';
+import { OfflineFaceService, mergeFaceData } from './offline-face.service';
+import { BrowserArcFaceService } from './arcface/browser-arcface.service';
+import { ORT_FILE, storeRuntime } from './arcface/ort-runtime';
 import { FaceDataNotices } from './face-data-notices';
 import { applyPhotos, mergeBundle, missingPhotoKeys, parseEventDataFile } from './offline-bundle';
-import { mergeFaceData } from './offline-face.service';
-import { OfflineBundle, OfflineFaceData, OfflineReg } from './models';
+import { OfflineBundle, OfflineFaceData, OfflineReg, SyncCheckInResult } from './models';
 
 const reg = (token: string, extra: Partial<OfflineReg> = {}): OfflineReg => ({
   token,
@@ -177,6 +179,265 @@ describe('event data file', () => {
     expect(() => parseEventDataFile('not json', 1)).toThrowError(
       'That file is not a valid local bundle.',
     );
+  });
+});
+
+describe('offline bundle transfer and check-in', () => {
+  const model = 'w600k_r50';
+  const eventId = 1;
+  const modelFiles = [
+    { role: 'detector', file: 'det_10g.onnx' },
+    { role: 'embedder', file: 'w600k_r50.onnx' },
+    { role: 'face-finder', file: 'tiny_face_detector_model-weights_manifest.json' },
+    { role: 'face-finder', file: 'tiny_face_detector_model.bin' },
+    { role: 'face-finder', file: 'face_landmark_68_model-weights_manifest.json' },
+    { role: 'face-finder', file: 'face_landmark_68_model.bin' },
+  ];
+  const api = { syncCheckIns: vi.fn() };
+  const cachesByName = new Map<string, Map<string, Response>>();
+  const rowsByStore = new Map<string, Map<number, unknown>>();
+  let nextQueueId = 0;
+  let runtimeBytes: ArrayBuffer;
+  let offline: OfflineService;
+  let faces: OfflineFaceService;
+
+  const file = (blob: Blob, name: string): File => new File([blob], name);
+
+  async function seedModel() {
+    await storeRuntime(runtimeBytes);
+    const weights = modelFiles.map(({ file }) => new TextEncoder().encode(file));
+    const files = await Promise.all(
+      modelFiles.map(async (entry, i) => {
+        const hash = await crypto.subtle.digest('SHA-256', weights[i]);
+        const sha256 = Array.from(new Uint8Array(hash), (byte) =>
+          byte.toString(16).padStart(2, '0'),
+        ).join('');
+        return { ...entry, size: weights[i].byteLength, sha256 };
+      }),
+    );
+    const header = JSON.stringify({ format: 1, embeddingModel: model, files });
+    const length = new Uint8Array(4);
+    new DataView(length.buffer).setUint32(0, new TextEncoder().encode(header).length, true);
+    const weightsOnly = new Blob(['NXFACE1\n', length, header, ...weights]);
+    return faces.importModelFile(file(weightsOnly, 'weights.nxface'), vi.fn());
+  }
+
+  const checkInBundle = () => {
+    const saved = bundle({
+      registrations: [reg('pass-ana')],
+      faceData: {
+        embeddingModel: model,
+        matchThreshold: 0.4,
+        topK: 2,
+        people: [
+          { personId: 'gpass-ana', name: 'Ana', templates: [[1, 0]] },
+          { personId: 'gpass-ben', name: 'Ben', templates: [[0, 1]] },
+        ],
+      },
+    });
+    saved.event.startsAt = new Date(Date.now() - 86_400_000).toISOString();
+    saved.event.endsAt = new Date(Date.now() + 86_400_000).toISOString();
+    return saved;
+  };
+
+  beforeAll(async () => {
+    const { readFileSync } = await vi.importActual<typeof import('node:fs')>('node:fs');
+    const runtime = readFileSync(`node_modules/onnxruntime-web/dist/${ORT_FILE}`);
+    runtimeBytes = Uint8Array.from(runtime).buffer;
+  });
+
+  beforeEach(async () => {
+    const { webcrypto } = await vi.importActual<typeof import('node:crypto')>('node:crypto');
+    const { Blob, File } = await vi.importActual<typeof import('node:buffer')>('node:buffer');
+    vi.stubGlobal('crypto', webcrypto);
+    vi.stubGlobal('Blob', Blob);
+    vi.stubGlobal('File', File);
+    vi.stubGlobal('caches', {
+      open: async (name: string) => {
+        const entries = cachesByName.get(name) ?? new Map<string, Response>();
+        cachesByName.set(name, entries);
+        return {
+          match: async (key: string) => entries.get(key)?.clone(),
+          put: async (key: string, response: Response) => entries.set(key, response.clone()),
+          delete: async (key: string) => entries.delete(key),
+        };
+      },
+    });
+
+    type StorageAccess = {
+      tx: (
+        name: string,
+        mode: IDBTransactionMode,
+        action: (store: IDBObjectStore) => IDBRequest,
+      ) => Promise<unknown>;
+    };
+    vi.spyOn(OfflineService.prototype as unknown as StorageAccess, 'tx').mockImplementation(
+      async (name, _mode, action) => {
+        const rows = rowsByStore.get(name) ?? new Map<number, unknown>();
+        rowsByStore.set(name, rows);
+        const store = {
+          get: (id: number) => ({ result: structuredClone(rows.get(id)) }),
+          getAll: () => ({ result: structuredClone([...rows.values()]) }),
+          delete: (id: number) => rows.delete(id),
+          put: (row: { eventId: number }) => rows.set(row.eventId, structuredClone(row)),
+          add: (row: object) => {
+            const id = ++nextQueueId;
+            rows.set(id, { ...structuredClone(row), id });
+          },
+        };
+        return action(store as unknown as IDBObjectStore)?.result;
+      },
+    );
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ApiService, useValue: api },
+        { provide: AuthService, useValue: { token: 'session-token' } },
+        { provide: FaceDataNotices, useValue: { committed: vi.fn() } },
+      ],
+    });
+    offline = TestBed.inject(OfflineService);
+    faces = TestBed.inject(OfflineFaceService);
+    offline.online.set(false);
+  });
+
+  afterEach(() => {
+    cachesByName.clear();
+    rowsByStore.clear();
+    nextQueueId = 0;
+    api.syncCheckIns.mockReset();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('downloads weights through the app API using the session and keeps public files separate', async () => {
+    await storeRuntime(runtimeBytes);
+    const fetchModel = vi.fn(async (input: string | URL, options?: RequestInit) => {
+      const url = new URL(input, location.origin);
+      if (url.pathname === '/api/face-models') {
+        return Response.json({
+          embedding_model: model,
+          files: modelFiles.slice(0, 2).map((entry) => ({ ...entry, size: 7, sha256: 'version' })),
+        });
+      }
+      expect(url.pathname).not.toContain('/api/v1/models');
+      return new Response('weights');
+    });
+    vi.stubGlobal('fetch', fetchModel);
+
+    expect((await faces.downloadModels(vi.fn())).model).toBe(model);
+    expect(await faces.savedModel()).toBe(model);
+    const paths = fetchModel.mock.calls.map(([input, options]) => ({
+      path: new URL(input, location.origin).pathname,
+      authorization: new Headers(options?.headers).get('Authorization'),
+    }));
+    expect(paths.slice(0, 3)).toEqual([
+      { path: '/api/face-models', authorization: 'Bearer session-token' },
+      { path: '/api/face-models/det_10g.onnx', authorization: 'Bearer session-token' },
+      { path: '/api/face-models/w600k_r50.onnx', authorization: 'Bearer session-token' },
+    ]);
+    expect(paths.slice(3)).toHaveLength(4);
+    expect(paths.slice(3).every((request) => request.authorization === null)).toBe(true);
+  });
+
+  it('exports, clears storage, and restores face matches and offline QR check-in', async () => {
+    expect(await seedModel()).toBe(model);
+    await offline.saveBundle(checkInBundle());
+    const gallery = (await faces.savedTemplates(eventId))!;
+    const before = new BrowserArcFaceService();
+    before.setGallery(gallery);
+    const embedding = new Float32Array([1, 0]);
+    expect(before.identify(embedding)).toMatchObject({ personId: 'gpass-ana', similarity: 1 });
+
+    const modelExport = (await faces.exportModelFile())!;
+    const dataExport = (await offline.exportEventData(eventId))!;
+    cachesByName.clear();
+    rowsByStore.clear();
+    expect(await offline.getBundle(eventId)).toBeNull();
+    expect(await faces.savedModel()).toBeNull();
+
+    await offline.importEventData(file(dataExport.blob, dataExport.name), eventId);
+    expect((await faces.status(eventId)).usable).toBe(false);
+    const checkIn = await offline.localCheckIn(eventId, 'REG:PASS-ANA');
+    expect(checkIn.status).toBe('valid');
+    expect(offline.pending()).toBe(1);
+    expect(api.syncCheckIns).not.toHaveBeenCalled();
+
+    const reportProgress = vi.fn();
+    await faces.importModelFile(file(modelExport.blob, modelExport.name), reportProgress);
+    expect(reportProgress).toHaveBeenLastCalledWith(modelExport.blob.size, modelExport.blob.size);
+    expect((await faces.status(eventId)).usable).toBe(true);
+    const after = new BrowserArcFaceService();
+    after.setGallery((await faces.savedTemplates(eventId))!);
+    expect(after.identify(embedding)).toEqual(before.identify(embedding));
+    expect((await offline.getBundle(eventId))?.registrations[0].checkedInAt).toBe(
+      checkIn.checkedInAt,
+    );
+  });
+
+  it('rejects a wrong event, damaged weights and a truncated model while keeping saved data', async () => {
+    await seedModel();
+    await offline.saveBundle(checkInBundle());
+    const modelExport = (await faces.exportModelFile())!;
+    const dataExport = (await offline.exportEventData(eventId))!;
+    const originalModel = await modelExport.blob.arrayBuffer();
+    const damaged = new Uint8Array(originalModel.slice(0));
+    const headerLength = new DataView(originalModel).getUint32('NXFACE1\n'.length, true);
+    const firstWeight = 'NXFACE1\n'.length + 4 + headerLength;
+    damaged[firstWeight] ^= 1;
+    const expectedHash = await crypto.subtle.digest('SHA-256', originalModel);
+
+    await expect(
+      offline.importEventData(file(dataExport.blob, dataExport.name), eventId + 1),
+    ).rejects.toThrow(/different event/);
+    for (const bad of [new Blob([damaged]), modelExport.blob.slice(0, -1)]) {
+      await expect(faces.importModelFile(file(bad, modelExport.name), vi.fn())).rejects.toThrow(
+        /damaged or incomplete/,
+      );
+      expect((await faces.status(eventId)).usable).toBe(true);
+      const current = await (await faces.exportModelFile())!.blob.arrayBuffer();
+      expect(await crypto.subtle.digest('SHA-256', current)).toEqual(expectedHash);
+    }
+    expect((await offline.getBundle(eventId))?.registrations).toEqual(
+      checkInBundle().registrations,
+    );
+    expect(await offline.getBundle(eventId + 1)).toBeNull();
+  });
+
+  it('queues a slow-connection check-in first and syncs it when the server is fast again', async () => {
+    await offline.saveBundle(checkInBundle());
+    offline.online.set(true);
+    for (const ms of [1800, 1700, 1900]) offline.recordResponseTime(ms);
+    expect(offline.preferBundle()).toBe(true);
+
+    const stalled = new Subject<SyncCheckInResult>();
+    api.syncCheckIns.mockReturnValueOnce(stalled);
+    const checkIn = await offline.localCheckIn(eventId, 'REG:PASS-ANA');
+    expect(checkIn.status).toBe('valid');
+    expect(offline.pending()).toBe(1);
+    await vi.waitFor(() => expect(api.syncCheckIns).toHaveBeenCalledTimes(1));
+    stalled.error(new Error('The slow request failed'));
+    await vi.waitFor(() => expect(offline.syncing()).toBe(false));
+    expect(offline.pending()).toBe(1);
+
+    api.syncCheckIns.mockReturnValueOnce(of({ applied: 1, alreadyChecked: 0, notFound: 0 }));
+    for (const ms of [200, 250, 300]) offline.recordResponseTime(ms);
+    expect(offline.preferBundle()).toBe(false);
+    await vi.waitFor(() => expect(offline.pending()).toBe(0));
+    expect(api.syncCheckIns).toHaveBeenCalledTimes(2);
+    expect(api.syncCheckIns).toHaveBeenLastCalledWith([
+      { token: 'pass-ana', checkedInAt: checkIn.checkedInAt },
+    ]);
+  });
+
+  it('imports an older JSON bundle and clears templates when it has no face data', async () => {
+    const saved = checkInBundle();
+    await offline.saveBundle(saved);
+    const legacy = { ...saved, faceData: undefined };
+    const json = file(new Blob([JSON.stringify(legacy)]), 'offline-bundle.json');
+    await offline.importEventData(json, eventId);
+
+    expect((await offline.getBundle(eventId))?.registrations).toEqual(saved.registrations);
+    expect(await faces.savedTemplates(eventId)).toBeNull();
   });
 });
 

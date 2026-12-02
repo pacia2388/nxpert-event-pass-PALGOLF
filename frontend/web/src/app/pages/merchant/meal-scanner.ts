@@ -150,8 +150,14 @@ export class MealScannerComponent implements OnInit, OnDestroy {
   }
 
   private async releaseCamera(scanner: Html5Qrcode): Promise<void> {
+    // Not gated on isScanning: html5-qrcode sets it only once the video plays, so a camera
+    // that opened but hadn't shown a frame yet was never stopped. stop() throws if never started.
     try {
-      if (scanner.isScanning) await scanner.stop();
+      await scanner.stop();
+    } catch {
+      /* not started */
+    }
+    try {
       scanner.clear();
     } catch {
       // The camera container may already be gone when leaving the page.

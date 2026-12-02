@@ -67,6 +67,8 @@ export class OfflineService {
     this.serverReachable.set(!failed);
     this.speedSamples = [...this.speedSamples, ms].slice(-SAMPLES);
     this.speed.set(classifySpeed(this.speedSamples, this.speed()));
+    // A recovered connection can answer again without a browser "online" event.
+    if (!this.preferBundle() && this.pending() > 0) void this.syncAll();
   }
 
   constructor() {

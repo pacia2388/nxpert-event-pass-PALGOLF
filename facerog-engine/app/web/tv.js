@@ -59,7 +59,10 @@ async function pollCheckIns() {
     const replayAfter = Date.now() / 1000 - REPLAY_RECENT_SECONDS;
     for (const checkIn of data.check_ins) {
       const isOld = isFirstLoad && checkIn.checked_in_at < replayAfter;
-      tv.items.push({ checkIn, state: isOld ? "done" : "waiting" });
+      const faceWaiting = checkIn.source === "camera" && tv.items.some(
+        (item) => item.state === "waiting" && item.checkIn.person.person_id === checkIn.person.person_id
+      );
+      if (!faceWaiting) tv.items.push({ checkIn, state: isOld ? "done" : "waiting" });
     }
     if (data.check_ins.length || isFirstLoad) renderQueue();
     showNext();
