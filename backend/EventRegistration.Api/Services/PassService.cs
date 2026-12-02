@@ -136,7 +136,7 @@ public class PassService
         {
             // Pass QR + one fully-composed image per meal stub (banner, QR, MEAL STUB, validity,
             // vertical denomination — all baked into a single PNG so it renders identically anywhere).
-            var images = showPass ? new Dictionary<string, byte[]> { ["qrcode"] = qrPng } : new();
+            var images = showPass ? new Dictionary<string, InlineEmailImage> { ["qrcode"] = new(qrPng) } : new();
             var html = new StringBuilder(
                 EmailTemplates.Confirmation(title, startsAt, endsAt, venue, name, editUrl, meetingUrl, showPass));
             if (stubs.Count > 0)
@@ -149,8 +149,9 @@ public class PassService
                 foreach (var s in stubs)
                 {
                     var cid = "stub-" + s.ControlNumber.ToString("N");
-                    images[cid] = _stubImages.Render(
+                    var png = _stubImages.Render(
                         s.Color ?? EventRegistration.Api.Services.Theming.ThemeStore.Current.Theme.Colors.Primary, ev.Title, ev.BannerImage, ValidityFor(s), s.Denomination, s.ControlNumber);
+                    images[cid] = new InlineEmailImage(png);
                     html.Append(
                         $"<div style=\"text-align:center;margin:6px 0\">" +
                         $"<img src=\"cid:{cid}\" alt=\"Meal stub\" width=\"400\" style=\"max-width:100%;display:block;margin:0 auto\" /></div>");

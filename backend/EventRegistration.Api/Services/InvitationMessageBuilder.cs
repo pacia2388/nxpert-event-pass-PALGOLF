@@ -11,7 +11,7 @@ using MimeKit;
 namespace EventRegistration.Api.Services;
 
 public record InvitationMessage(List<string> To, List<string> Cc, string Subject,
-    string Html, Dictionary<string, byte[]> Images, string RegisterUrl, string EditableBody);
+    string Html, Dictionary<string, InlineEmailImage> Images, string RegisterUrl, string EditableBody);
 
 public class InvitationMessageBuilder(AppDbContext db, IConfiguration config, MailImageOptions limits)
 {
@@ -72,16 +72,18 @@ public class InvitationMessageBuilder(AppDbContext db, IConfiguration config, Ma
             "<div style=\"max-width:800px;margin:0 auto;font-size:15px;line-height:1.6\">" +
             (sendAt is null ? body : InjectScheduleDay(body, sendAt.Value)) + "</div>" +
             "<div style=\"margin-top:28px\">" + EmailTemplates.Invitation(ev, WebUtility.HtmlEncode(url)) + "</div></body></html>";
-        // Persist only allowlisted markup. Reinsert PNG data so a draft can be opened
-        // and edited without exposing CID paths or trusting the submitted XHTML.
+        // Persist allowlisted markup with image data URLs so drafts can be reopened and edited.
         return new InvitationMessage(to, cc, subject, html, images, url, EditableBody(body, images));
     }
 
-    // Rendered body with its PNGs put back as data URLs, wrapped so it parses as one XHTML document.
-    public static string EditableBody(string body, Dictionary<string, byte[]> images)
+    // Restore data URLs so the rendered body can be reopened in the editor.
+    public static string EditableBody(string body, Dictionary<string, InlineEmailImage> images)
     {
         foreach (var image in images)
-            body = body.Replace($"cid:{image.Key}\"", $"data:image/png;base64,{Convert.ToBase64String(image.Value)}\"");
+        {
+            var data = Convert.ToBase64String(image.Value.Content);
+            body = body.Replace($"src=\"cid:{image.Key}\"", $"src=\"data:image/{image.Value.MediaSubtype};base64,{data}\"");
+        }
         return "<div>" + body + "</div>";
     }
 
@@ -135,14 +137,15 @@ public class InvitationMessageBuilder(AppDbContext db, IConfiguration config, Ma
     // The same wording the web editor builds from the loaded limits.
     public static string ImageLimitMessage(MailImageOptions limits) =>
         $"Use up to {limits.MaxCount} images, at most {Megabytes(limits.MaxImageBytes)} MB each and " +
-        $"{Megabytes(limits.MaxTotalBytes)} MB in total after resizing.";
+        $"{Megabytes(limits.MaxTotalBytes)} MB in total.";
 
     private static string Megabytes(int bytes) => (bytes / 1024.0 / 1024.0).ToString("0.#");
 
     // The editor sends serialized XHTML, not trusted HTML. Parse without DTDs or
-    // external resources and rebuild only supported formatting, safe links and PNGs.
+    // external resources and rebuild supported formatting, safe links and inline images.
     // Limits default to the config class defaults; callers pass the configured options.
-    public static (string Html, Dictionary<string, byte[]> Images) RenderBody(string? xhtml, MailImageOptions? options = null)
+    public static (string Html, Dictionary<string, InlineEmailImage> Images) RenderBody(
+        string? xhtml, MailImageOptions? options = null)
     {
         var limits = options ?? new MailImageOptions();
         if (string.IsNullOrWhiteSpace(xhtml)) return ("", new());
@@ -161,7 +164,7 @@ public class InvitationMessageBuilder(AppDbContext db, IConfiguration config, Ma
         catch (XmlException) { throw new ArgumentException("The message formatting is invalid. Please paste the text again."); }
         if (document.Root is null || document.Descendants().Take(5001).Count() > 5000)
             throw new ArgumentException("The message has too much formatting.");
-        var images = new Dictionary<string, byte[]>();
+        var images = new Dictionary<string, InlineEmailImage>();
         var total = 0;
         var allowed = new HashSet<string> { "p", "div", "br", "b", "strong", "i", "em", "u", "s", "ul", "ol", "li", "blockquote", "span", "h1", "h2", "h3", "a" };
         string Render(XNode node, int depth)
@@ -174,9 +177,12 @@ public class InvitationMessageBuilder(AppDbContext db, IConfiguration config, Ma
             if (tag == "img")
             {
                 var source = el.Attribute("src")?.Value ?? "";
-                const string prefix = "data:image/png;base64,";
-                if (!source.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                const string pngPrefix = "data:image/png;base64,";
+                const string gifPrefix = "data:image/gif;base64,";
+                var isGif = source.StartsWith(gifPrefix, StringComparison.OrdinalIgnoreCase);
+                if (!isGif && !source.StartsWith(pngPrefix, StringComparison.OrdinalIgnoreCase))
                     throw new ArgumentException("Insert images using the image button or paste an image file.");
+                var prefix = isGif ? gifPrefix : pngPrefix;
                 if (images.Count >= limits.MaxCount)
                     throw new ArgumentException($"Use at most {limits.MaxCount} inline images.");
                 byte[] bytes;
@@ -184,16 +190,11 @@ public class InvitationMessageBuilder(AppDbContext db, IConfiguration config, Ma
                 catch (FormatException) { throw new ArgumentException("An inline image could not be read."); }
                 if (bytes.Length > limits.MaxImageBytes || (total += bytes.Length) > limits.MaxTotalBytes)
                     throw new ArgumentException(ImageLimitMessage(limits));
-                ReadOnlySpan<byte> signature = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 };
-                if (bytes.Length < 33 || !bytes.AsSpan(0, 8).SequenceEqual(signature) ||
-                    Encoding.ASCII.GetString(bytes, 12, 4) != "IHDR")
-                    throw new ArgumentException("Only PNG inline images are supported.");
-                var width = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16, 4));
-                var height = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20, 4));
+                var (width, height) = isGif ? GifInlineImage.Dimensions(bytes) : PngDimensions(bytes);
                 if (width is 0 or > 4096 || height is 0 or > 4096 || (long)width * height > 16_000_000)
                     throw new ArgumentException("An inline image has unsupported dimensions.");
                 var cid = "invitation-image-" + (images.Count + 1);
-                images[cid] = bytes;
+                images[cid] = new InlineEmailImage(bytes, isGif ? "gif" : "png");
                 return $"<img src=\"cid:{cid}\" width=\"{Math.Min(width, 800u)}\" alt=\"{WebUtility.HtmlEncode(el.Attribute("alt")?.Value ?? "Invitation image")}\" style=\"max-width:100%;height:auto;display:block;margin:12px 0\" />";
             }
             var inner = string.Concat(el.Nodes().Select(n => Render(n, depth + 1)));
@@ -223,5 +224,16 @@ public class InvitationMessageBuilder(AppDbContext db, IConfiguration config, Ma
         }
         var rendered = string.Concat(document.Root.Nodes().Select(n => Render(n, 0)));
         return (rendered, images);
+    }
+
+    private static (uint Width, uint Height) PngDimensions(ReadOnlySpan<byte> bytes)
+    {
+        ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
+        if (bytes.Length < 33 || !bytes[..8].SequenceEqual(signature) ||
+            !bytes.Slice(12, 4).SequenceEqual("IHDR"u8))
+            throw new ArgumentException("An inline PNG could not be read.");
+        var width = BinaryPrimitives.ReadUInt32BigEndian(bytes.Slice(16, 4));
+        var height = BinaryPrimitives.ReadUInt32BigEndian(bytes.Slice(20, 4));
+        return (width, height);
     }
 }

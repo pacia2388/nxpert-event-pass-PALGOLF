@@ -64,7 +64,7 @@ import {
   newImage,
   pasteMessage,
   readPaste,
-  toPng,
+  toInlineImage,
 } from '../rich-text/rich-text';
 
 type RecipientField = 'to' | 'cc';
@@ -733,7 +733,6 @@ export class InvitationComposerComponent implements OnChanges {
     if (file) await this.insertImage(file);
   }
 
-  // Pasted text keeps its basic formatting and images; images are re-encoded like uploads.
   async pasteBody(event: ClipboardEvent): Promise<void> {
     event.preventDefault();
     if (this.processingImage()) return;
@@ -752,7 +751,6 @@ export class InvitationComposerComponent implements OnChanges {
     }
   }
 
-  // Images are re-encoded as static PNGs (max 1600 px); the server sends them as CID parts.
   async insertImage(file: File): Promise<void> {
     if (this.processingImage()) return;
     if (!IMAGE_TYPES.includes(file.type)) {
@@ -761,8 +759,8 @@ export class InvitationComposerComponent implements OnChanges {
     }
     this.processingImage.set(true);
     try {
-      const png = await toPng(file, imageBudget(this.editor.nativeElement));
-      this.insertNode(newImage(png, file.name), document.createElement('br'));
+      const source = await toInlineImage(file, imageBudget(this.editor.nativeElement));
+      this.insertNode(newImage(source, file.name), document.createElement('br'));
     } catch (error) {
       this.toast.error(error instanceof Error ? error.message : 'Could not read this image.');
     } finally {

@@ -27,6 +27,8 @@ public class EmailSettings
 // A file attached to an email (e.g. a calendar invite: "invite.ics", "text/calendar; method=REQUEST").
 public sealed record EmailAttachment(string FileName, byte[] Content, string ContentType);
 
+public sealed record InlineEmailImage(byte[] Content, string MediaSubtype = "png");
+
 // What happened to one message on one channel (email, Viber or SMS).
 // Disabled: the channel is off in Development; the message went to outbox/ and counts as sent.
 // NotConfigured: the channel is off outside Development; nothing was written, try the next channel.
@@ -68,7 +70,7 @@ public class EmailService
     /// </summary>
     public async Task<DeliveryResult> SendAsync(string toEmail, string subject, string htmlBody,
         byte[]? inlineQrPng = null, string cid = "qrcode",
-        IReadOnlyDictionary<string, byte[]>? inlineImages = null,
+        IReadOnlyDictionary<string, InlineEmailImage>? inlineImages = null,
         IReadOnlyList<EmailAttachment>? attachments = null)
     {
         return await SendMessageAsync(new[] { toEmail }, Array.Empty<string>(), subject, htmlBody,
@@ -78,7 +80,7 @@ public class EmailService
     public async Task<MimeMessage> BuildMessageAsync(IReadOnlyCollection<string> to,
         IReadOnlyCollection<string> cc, string subject, string htmlBody,
         byte[]? inlineQrPng = null, string cid = "qrcode",
-        IReadOnlyDictionary<string, byte[]>? inlineImages = null,
+        IReadOnlyDictionary<string, InlineEmailImage>? inlineImages = null,
         IReadOnlyList<EmailAttachment>? attachments = null, bool includeDefaultCc = false,
         IReadOnlyCollection<string>? bcc = null)
     {
@@ -105,15 +107,14 @@ public class EmailService
                 msg.Cc.Add(mailbox);
         msg.Subject = subject;
         var builder = new BodyBuilder { HtmlBody = htmlBody };
-        void AddInline(string contentId, byte[] png)
+        void AddInline(string contentId, InlineEmailImage resource)
         {
-            var image = builder.LinkedResources.Add(contentId + ".png", png);
+            var type = new ContentType("image", resource.MediaSubtype);
+            var image = builder.LinkedResources.Add($"{contentId}.{resource.MediaSubtype}", resource.Content, type);
             image.ContentId = contentId;
-            image.ContentType.MediaType = "image";
-            image.ContentType.MediaSubtype = "png";
             image.ContentDisposition = new ContentDisposition(ContentDisposition.Inline);
         }
-        if (inlineQrPng is not null) AddInline(cid, inlineQrPng);
+        if (inlineQrPng is not null) AddInline(cid, new InlineEmailImage(inlineQrPng));
         if (inlineImages is not null) foreach (var image in inlineImages) AddInline(image.Key, image.Value);
         var calendarParts = new List<MimePart>();
         foreach (var attachment in attachments ?? Array.Empty<EmailAttachment>())
@@ -157,7 +158,7 @@ public class EmailService
     public virtual async Task<DeliveryResult> SendMessageAsync(IReadOnlyCollection<string> to,
         IReadOnlyCollection<string> cc, string subject, string htmlBody,
         byte[]? inlineQrPng = null, string cid = "qrcode",
-        IReadOnlyDictionary<string, byte[]>? inlineImages = null,
+        IReadOnlyDictionary<string, InlineEmailImage>? inlineImages = null,
         IReadOnlyList<EmailAttachment>? attachments = null, bool includeDefaultCc = false)
     {
         var msg = await BuildMessageAsync(to, cc, subject, htmlBody,
@@ -177,7 +178,7 @@ public class EmailService
     /// and sent later to each batch. The body is built exactly like a normal send.
     /// </summary>
     public virtual async Task<MimeMessage> BuildStoredAsync(string subject, string htmlBody,
-        IReadOnlyDictionary<string, byte[]>? inlineImages = null,
+        IReadOnlyDictionary<string, InlineEmailImage>? inlineImages = null,
         IReadOnlyList<EmailAttachment>? attachments = null)
     {
         // BuildMessageAsync needs a recipient; the placeholder is removed again.
@@ -270,7 +271,7 @@ public class EmailService
     /// Cc header; with deliverCc false they are shown but not sent a copy (already sent one).
     /// </summary>
     public virtual async Task<DeliveryResult> SendBccAsync(IReadOnlyCollection<string> bcc, string subject,
-        string htmlBody, IReadOnlyDictionary<string, byte[]>? inlineImages = null,
+        string htmlBody, IReadOnlyDictionary<string, InlineEmailImage>? inlineImages = null,
         IReadOnlyCollection<string>? cc = null, bool deliverCc = true)
     {
         var msg = await BuildMessageAsync(Array.Empty<string>(), cc ?? Array.Empty<string>(), subject, htmlBody,
@@ -281,7 +282,7 @@ public class EmailService
 
     // envelope: the addresses SMTP delivers to, when not everyone in the headers should get a copy.
     private async Task<DeliveryResult> TransmitAsync(MimeMessage msg, string subject, string htmlBody,
-        byte[]? inlineQrPng, IReadOnlyDictionary<string, byte[]>? inlineImages, IReadOnlyList<EmailAttachment>? attachments,
+        byte[]? inlineQrPng, IReadOnlyDictionary<string, InlineEmailImage>? inlineImages, IReadOnlyList<EmailAttachment>? attachments,
         IReadOnlyList<MailboxAddress>? envelope = null)
     {
         var toHeader = string.Join(", ", msg.To.Mailboxes.Select(m => m.Address)
@@ -329,7 +330,7 @@ public class EmailService
     }
 
     private async Task WriteToOutboxAsync(string toEmail, List<string> cc, string subject, string htmlBody,
-        byte[]? qr, IReadOnlyDictionary<string, byte[]>? inlineImages = null,
+        byte[]? qr, IReadOnlyDictionary<string, InlineEmailImage>? inlineImages = null,
         IReadOnlyList<EmailAttachment>? attachments = null)
     {
         Directory.CreateDirectory(_outboxDir);
@@ -348,8 +349,8 @@ public class EmailService
         {
             foreach (var kv in inlineImages)
             {
-                var file = $"{baseName}.{kv.Key}.png";
-                await File.WriteAllBytesAsync(Path.Combine(_outboxDir, file), kv.Value);
+                var file = $"{baseName}.{kv.Key}.{kv.Value.MediaSubtype}";
+                await File.WriteAllBytesAsync(Path.Combine(_outboxDir, file), kv.Value.Content);
                 html = html.Replace($"cid:{kv.Key}", file);
             }
         }

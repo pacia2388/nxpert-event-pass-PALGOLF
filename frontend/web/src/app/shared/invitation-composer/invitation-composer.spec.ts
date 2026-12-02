@@ -10,7 +10,7 @@ import { TeamInviteChanges } from '../../core/team-invite.util';
 import { InvitationComposerComponent } from './invitation-composer';
 import { InviteTeamsDialogComponent } from './invite-teams-dialog';
 
-describe('Invitation composer: Invite teams', () => {
+describe('Invitation composer', () => {
   let fixture: ComponentFixture<InvitationComposerComponent>;
   let opened: { component: unknown; data: unknown }[];
   // What the Invite teams picker closes with.
@@ -81,6 +81,23 @@ describe('Invitation composer: Invite teams', () => {
     } finally {
       BRANDING.appName = 'PAL GOLF';
     }
+  });
+
+  it('keeps an inserted GIF in the editor and live preview', async () => {
+    compose(undefined);
+    const base64 =
+      'R0lGODlhAQABAIAAAAAAAP///yH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAQABAAACAkQBACH5BAAUAAAALAAAAAABAAEAAAICTAEAOw==';
+    const bytes = Uint8Array.from(atob(base64), (byte) => byte.charCodeAt(0));
+    const file = new File([bytes], 'countdown.gif', { type: 'image/gif' });
+
+    await fixture.componentInstance.insertImage(file);
+    fixture.detectChanges();
+
+    const source = 'data:image/gif;base64,' + base64;
+    expect(root().querySelector('[aria-label="Invitation message"] img')?.getAttribute('src')).toBe(
+      source,
+    );
+    expect(root().querySelector('.mail-message img')?.getAttribute('src')).toBe(source);
   });
 
   it('shows the Invite teams button in the To field only', () => {

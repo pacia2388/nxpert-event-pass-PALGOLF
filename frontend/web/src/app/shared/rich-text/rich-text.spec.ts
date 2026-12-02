@@ -6,7 +6,11 @@ import {
   fitScale,
   imageLimitMessage,
   imageLimitsHelp,
-  pngBytes,
+  inlineImageBytes,
+  readPaste,
+  richNodes,
+  toInlineImage,
+  toXhtml,
 } from './rich-text';
 
 describe('inline image limits', () => {
@@ -14,10 +18,59 @@ describe('inline image limits', () => {
 
   it('reads the decoded size of a base64 PNG, allowing for padding', () => {
     // "TWFu" is 3 bytes, "TWE=" is 2 bytes ("=" padding) and "TQ==" is 1 byte.
-    expect(pngBytes('data:image/png;base64,TWFu')).toBe(3);
-    expect(pngBytes('data:image/png;base64,TWE=')).toBe(2);
-    expect(pngBytes('data:image/png;base64,TQ==')).toBe(1);
-    expect(pngBytes('')).toBe(0);
+    expect(inlineImageBytes('data:image/png;base64,TWFu')).toBe(3);
+    expect(inlineImageBytes('data:image/png;base64,TWE=')).toBe(2);
+    expect(inlineImageBytes('data:image/png;base64,TQ==')).toBe(1);
+    expect(inlineImageBytes('data:image/gif;base64,TWFu')).toBe(3);
+    expect(inlineImageBytes('')).toBe(0);
+  });
+
+  // Two one-pixel frames with different delays and an infinite loop.
+  const gifBase64 =
+    'R0lGODlhAQABAIAAAAAAAP///yH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAQABAAACAkQBACH5BAAUAAAALAAAAAABAAEAAAICTAEAOw==';
+  const gifSource = 'data:image/gif;base64,' + gifBase64;
+  const gifFile = () =>
+    new File([Uint8Array.from(atob(gifBase64), (byte) => byte.charCodeAt(0))], 'countdown.gif', {
+      type: 'image/gif',
+    });
+
+  it('preserves GIF bytes through insertion, XHTML serialization and preview', async () => {
+    const file = gifFile();
+    const budget = { count: 0, bytes: 0 };
+    const source = await toInlineImage(file, budget);
+
+    expect(source).toBe(gifSource);
+    expect(budget).toEqual({ count: 1, bytes: file.size });
+
+    const pngSource = 'data:image/png;base64,TQ==';
+    const xhtml = toXhtml(`<div><img src="${source}"><img src="${pngSource}"></div>`);
+    const container = document.createElement('div');
+    container.append(...richNodes(xhtml));
+    const sources = Array.from(container.querySelectorAll('img'), (img) => img.getAttribute('src'));
+    expect(sources).toEqual([gifSource, pngSource]);
+  });
+
+  it('preserves the animation when the clipboard provides the GIF file', async () => {
+    const data = { getData: () => '', files: [gifFile()] } as unknown as DataTransfer;
+    const result = await readPaste(data, { count: 0, bytes: 0 });
+    expect(result.skipped).toBe(0);
+    expect((result.nodes[0] as HTMLImageElement).getAttribute('src')).toBe(gifSource);
+  });
+
+  it('enforces animation size and count limits before reserving space', async () => {
+    const file = gifFile();
+    const budget = { count: 0, bytes: 0 };
+    applyImageLimits({ maxImageBytes: file.size - 1 });
+    await expect(toInlineImage(file, budget)).rejects.toThrow(imageLimitMessage());
+
+    applyImageLimits({ maxImageBytes: file.size, maxTotalBytes: file.size - 1 });
+    await expect(toInlineImage(file, budget)).rejects.toThrow(imageLimitMessage());
+    expect(budget).toEqual({ count: 0, bytes: 0 });
+
+    applyImageLimits({ maxImageBytes: file.size, maxTotalBytes: file.size, maxCount: 1 });
+    await toInlineImage(file, budget);
+    await expect(toInlineImage(file, budget)).rejects.toThrow(imageLimitMessage());
+    expect(budget).toEqual({ count: 1, bytes: file.size });
   });
 
   it('uses the configured limits in the help and error text', () => {

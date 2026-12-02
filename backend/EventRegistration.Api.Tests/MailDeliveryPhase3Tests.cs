@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using MimeKit;
 
 namespace EventRegistration.Api.Tests;
 
@@ -112,6 +113,43 @@ public class MailDeliveryPhase3Tests(ApiFixture api)
         var eml = await File.ReadAllTextAsync(file);
         Assert.Contains("agenda.txt", eml);
         Assert.Contains("notes.txt", eml);
+    }
+
+    [Fact]
+    public async Task An_inline_gif_survives_editing_and_sending_a_scheduled_invitation()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var admin = await api.AdminAsync();
+        var ev = await api.CreateEventAsync(admin);
+        var address = ApiFixture.NewEmail();
+        var subject = Subject();
+        var gif = MailPlannerInlineGifTests.GifBase64;
+        var source = $"data:image/gif;base64,{gif}";
+        var body = $"<div><p>Before</p><img src=\"{source}\" alt=\"Countdown\" /><p>After</p></div>";
+        var scheduledAt = DateTimeOffset.UtcNow.AddHours(1);
+        var id = await ComposeScheduledAsync(admin, ev.Id,
+            new { to = new[] { address }, subject, bodyHtml = body, scheduledAt });
+        var url = $"/api/events/{ev.Id}/invitations/emails/{id}";
+        var opened = await admin.GetFromJsonAsync<InvitationBody>(url, cancellationToken);
+        Assert.Contains(source, opened!.BodyHtml);
+        Assert.Empty(opened.Attachments!);
+
+        using var updated = await admin.PutAsync(url, ApiFixture.MailForm(new
+        {
+            to = new[] { address },
+            subject,
+            bodyHtml = opened.BodyHtml,
+            scheduledAt,
+            version = opened.Version,
+        }), cancellationToken);
+        updated.EnsureSuccessStatusCode();
+
+        await MakeDueAsync(id);
+        await DispatchInvitationAsync(id);
+        Assert.Equal(InvitationEmailStatus.Sent, (await InvitationRowAsync(id)).Status);
+        var file = Assert.Single(await SentFiles(address));
+        var message = await MimeMessage.LoadAsync(file, cancellationToken);
+        await AssertInlineGifAsync(message, gif);
     }
 
     [Fact]
@@ -550,11 +588,97 @@ public class MailDeliveryPhase3Tests(ApiFixture api)
         }
     }
 
+    [Fact]
+    public async Task An_inline_gif_survives_a_reopened_draft_and_is_delivered_in_the_body()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var admin = await api.AdminAsync();
+        var address = ApiFixture.NewEmail();
+        var subject = Subject();
+        var gif = MailPlannerInlineGifTests.GifBase64;
+        var source = $"data:image/gif;base64,{gif}";
+        var body = $"<div><p>Before</p><img src=\"{source}\" alt=\"Countdown\" /><p>After</p></div>";
+        var start = DateTimeOffset.UtcNow.AddDays(1);
+        using var created = await admin.PostAsync("/api/mail-plans", ApiFixture.MailForm(new
+        {
+            kind = "Announcement",
+            channel = "Email",
+            draft = true,
+            groupIds = Array.Empty<string>(),
+            emails = new[] { address },
+            sends = new[] { new { sendAt = start, subject, bodyHtml = body } },
+        }), cancellationToken);
+        created.EnsureSuccessStatusCode();
+        using var createdPlan = JsonDocument.Parse(await created.Content.ReadAsStringAsync(cancellationToken));
+        var planId = createdPlan.RootElement.GetProperty("id").GetInt32();
+        var draft = await admin.GetFromJsonAsync<PlanBody>($"/api/mail-plans/{planId}", cancellationToken);
+        var day = Assert.Single(draft!.Sends);
+        Assert.Contains(source, day.BodyHtml);
+
+        using var updated = await admin.PutAsync($"/api/mail-plans/{planId}", ApiFixture.MailForm(new
+        {
+            kind = "Announcement",
+            channel = "Email",
+            draft = false,
+            sendImmediately = true,
+            groupIds = Array.Empty<string>(),
+            emails = draft.Emails,
+            sends = new[] { new { id = day.Id, sendAt = day.SendAt, subject, bodyHtml = day.BodyHtml } },
+            version = draft.Version,
+        }), cancellationToken);
+        updated.EnsureSuccessStatusCode();
+        using (var scope = api.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<MailPlanDispatcher>().DispatchAsync(day.Id);
+
+        var file = Assert.Single(await SentFiles(address));
+        var message = await MimeMessage.LoadAsync(file, cancellationToken);
+        await AssertInlineGifAsync(message, gif);
+
+        using (var scope = api.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var delivery = await db.MailPlanDeliveries.SingleAsync(d => d.SendId == day.Id, cancellationToken);
+            delivery.RemindAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+            await db.SaveChangesAsync(cancellationToken);
+
+            await using (await api.ChannelsAsync(email: ChannelMode.Fail))
+                await scope.ServiceProvider.GetRequiredService<MailPlanDispatcher>().RemindAsync(delivery.Id);
+        }
+
+        var retry = Assert.Single(await api.RetriesMentioningAsync($"Reminder: {subject}", EmailRetryKinds.Message));
+        using (var scope = api.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var row = await db.EmailRetries.SingleAsync(r => r.Id == retry.Id, cancellationToken);
+            row.NextAttemptAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+            await db.SaveChangesAsync(cancellationToken);
+            await scope.ServiceProvider.GetRequiredService<EmailRetryDispatcher>().DispatchAsync(retry.Id);
+        }
+
+        var reminder = Assert.Single(await SentFiles(address), path => path != file);
+        var reminderMessage = await MimeMessage.LoadAsync(reminder, cancellationToken);
+        Assert.Equal($"Reminder: {subject}", reminderMessage.Subject);
+        await AssertInlineGifAsync(reminderMessage, gif);
+    }
+
+    private static async Task AssertInlineGifAsync(MimeMessage message, string gif)
+    {
+        var inline = Assert.Single(message.BodyParts.OfType<MimePart>(), part => part.ContentType.IsMimeType("image", "gif"));
+        Assert.Equal(ContentDisposition.Inline, inline.ContentDisposition?.Disposition);
+        Assert.Empty(message.Attachments);
+        Assert.Contains($"<p>Before</p><img src=\"cid:{inline.ContentId}\"", message.HtmlBody);
+        Assert.Contains("<p>After</p>", message.HtmlBody);
+        using var decoded = new MemoryStream();
+        await inline.Content!.DecodeToAsync(decoded, TestContext.Current.CancellationToken);
+        Assert.Equal(Convert.FromBase64String(gif), decoded.ToArray());
+    }
+
     private sealed record PlanBody(int Id, string Version, List<string> Emails, List<PlanSendBody> Sends);
     private sealed record PlanSendBody(int Id, DateTimeOffset SendAt, string Subject, string BodyHtml,
         List<MailAttachmentDto> Attachments);
 
-    private sealed record InvitationBody(int Id, string Version, List<MailAttachmentDto>? Attachments);
+    private sealed record InvitationBody(int Id, string Version, string BodyHtml,
+        List<MailAttachmentDto>? Attachments);
 
     // Minimal IHubContext capture: which group and method each push used.
     private sealed class CapturingHub : IHubContext<NotificationHub>

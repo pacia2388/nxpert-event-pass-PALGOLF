@@ -415,7 +415,7 @@ public class NotificationFallbackApiTests(ApiFixture api)
         public int Calls;
         public override Task<DeliveryResult> SendMessageAsync(IReadOnlyCollection<string> to, IReadOnlyCollection<string> cc,
             string subject, string htmlBody, byte[]? inlineQrPng = null, string cid = "qrcode",
-            IReadOnlyDictionary<string, byte[]>? inlineImages = null, IReadOnlyList<EmailAttachment>? attachments = null,
+            IReadOnlyDictionary<string, InlineEmailImage>? inlineImages = null, IReadOnlyList<EmailAttachment>? attachments = null,
             bool includeDefaultCc = false)
         {
             Calls++;
@@ -495,7 +495,14 @@ public class NotificationFallbackApiTests(ApiFixture api)
         {
             Kind = EmailRetryKinds.Message,
             NextAttemptAt = DateTimeOffset.UtcNow,
-            SnapshotJson = JsonSerializer.Serialize(new QueuedEmail(["mia@example.com"], [], "Hi", "<p>Hi</p>", null, null)),
+            SnapshotJson = JsonSerializer.Serialize(new
+            {
+                To = new[] { "mia@example.com" },
+                Cc = Array.Empty<string>(),
+                Subject = "Hi",
+                Html = "<p>Hi</p><img src=\"cid:qrcode\" />",
+                InlineImages = new Dictionary<string, byte[]> { ["qrcode"] = new byte[] { 1, 2, 3 } },
+            }),
         };
         db.EmailRetries.Add(row);
         await db.SaveChangesAsync();
@@ -506,6 +513,7 @@ public class NotificationFallbackApiTests(ApiFixture api)
         db.ChangeTracker.Clear();
         var after = await db.EmailRetries.SingleAsync(r => r.Id == row.Id);
         Assert.Equal((EmailRetryStatus.Queued, 1), (after.Status, after.Attempts));
+        Assert.Equal("Email could not be sent; retrying in 5 minutes.", after.LastError);
     }
 
     [Fact]

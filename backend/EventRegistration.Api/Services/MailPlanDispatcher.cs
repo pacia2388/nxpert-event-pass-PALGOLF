@@ -276,7 +276,7 @@ public class MailPlanDispatcher(AppDbContext db, EmailService email, EmailSender
 
     // The stored whole email for a day (saved at compose time); older rows are built and stored now.
     private async Task<MimeMessage> LoadTemplateAsync(MailPlanSend send, string subject, string html,
-        Dictionary<string, byte[]> images, bool store = true)
+        Dictionary<string, InlineEmailImage> images, bool store = true)
     {
         var stored = await outgoing.LoadAsync(send.EmailFile);
         if (stored is not null) return stored;
@@ -317,7 +317,7 @@ public class MailPlanDispatcher(AppDbContext db, EmailService email, EmailSender
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     // A day mail or its reminder: subject, HTML and inline images.
-    private (string Subject, string Html, Dictionary<string, byte[]> Images) Email(MailPlan plan, MailPlanSend send, bool reminder)
+    private (string Subject, string Html, Dictionary<string, InlineEmailImage> Images) Email(MailPlan plan, MailPlanSend send, bool reminder)
     {
         var (body, images) = InvitationMessageBuilder.RenderBody(send.BodyHtml, mailImages);
         if (!reminder)

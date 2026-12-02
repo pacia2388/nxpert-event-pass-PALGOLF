@@ -300,13 +300,13 @@ Controller.cs`, web `account.ts`, `user-form-panel.ts`, `public-event.ts`, `offl
     displayPicture()`. The account and admin face dialogs must stop writing into `PhotoUrl`.
 - [x] `FaceEngineController` gallery: `FacePhoto ?? PhotoUrl` (users) and `FacePhoto ??
   GuestPhoto` (guests). Withdrawing face consent clears `FacePhoto`.
-- [x] The offline bundle (`EventsController`, around line 385) includes the guest display photo.
+- [x] The local bundle (`EventsController`, around line 385) includes the guest display photo.
 - [x] TV / check-in result / pass show the **display** photo, or initials when there is none.
   Never show the face capture (`face-tv.ts` `toItem` uses the API `photoUrl`).
 - [x] Tests: rewrite KURT `tests/DisplayPhotos/Program.cs` assertions as xUnit tests:
   - a face capture doesn't change the display photo;
   - the gallery prefers `FacePhoto`;
-  - the guest offline bundle carries the display photo.
+  - the guest local bundle carries the display photo.
   - Skip KURT's `.mjs` checks.
 - [x] Docs: participant and admin guides (the uploaded photo is used on the welcome screen; the
   face capture is used only for recognition). Add
@@ -545,7 +545,7 @@ differs: both fields are **optional and off by default**, and sign-up is unchang
 | 2026-11-25 | Plan created from the KURT vs PALGOLF fork-point analysis |
 | 2026-11-25 | Features reviewed one by one with the product owner; matrix recorded; rewritten as an executable implementation plan |
 | 2026-11-25 | Phase 1 implemented: deactivation + ActiveUserMiddleware, passwordless accounts with set-password links, forgot password + rate limiting, invite link no longer signs in, update banner + no-cache, meal scanner camera fix, screen-display height, configurable inline-image limits |
-| 2026-11-25 | Phase 2 implemented: separate FacePhoto on users/registrations, gallery prefers it, display photo everywhere else, offline bundle carries guest display photo, docs added |
+| 2026-11-25 | Phase 2 implemented: separate FacePhoto on users/registrations, gallery prefers it, display photo everywhere else, local bundle carries guest display photo, docs added |
 | 2026-11-25 | Phase 3 implemented: attachments stored in the outgoing .eml (multipart compose/save), 100-recipient batches with delivered-address tracking and SignalR progress, *@domain expansion, plan exclusions, send-immediately |
 | 2026-11-25 | Phase 4 implemented: feedback campaign/recipient tables, scheduler + MessageDispatcher links, public rate-limited form, anonymous answers, admin switch/counts/retry, public page |
 | 2026-11-25 | Phase 5 implemented: Department / Job role with user-fields.json (off by default), public catalog endpoint, admin/account/CSV UI, docs |

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using EventRegistration.Api.Data;
 using EventRegistration.Api.Models;
 
@@ -11,13 +10,12 @@ public sealed record EmailSendResult(DeliveryResult Result, bool RetryQueued)
 }
 
 /// <summary>
-/// A whole email, before it is sent. Kept for a retry as an .eml file (<see cref="EmailFileStore"/>);
-/// older retry rows hold it as JSON in EmailRetry.SnapshotJson.
+/// A whole email, before it is sent. Kept for a retry as an .eml file (<see cref="EmailFileStore"/>).
 /// IncludeDefaultCc: also copy the CC addresses from Settings.
 /// </summary>
 public sealed record QueuedEmail(
     IReadOnlyList<string> To, IReadOnlyList<string> Cc, string Subject, string Html,
-    IReadOnlyList<EmailAttachment>? Attachments, IReadOnlyDictionary<string, byte[]>? InlineImages,
+    IReadOnlyList<EmailAttachment>? Attachments, IReadOnlyDictionary<string, InlineEmailImage>? InlineImages,
     bool IncludeDefaultCc = false);
 
 /// <summary>
@@ -30,7 +28,7 @@ public class EmailSender(EmailService email, EmailFileStore files, IServiceScope
 {
     public async Task<EmailSendResult> SendAsync(IReadOnlyList<string> to, string subject, string html,
         IReadOnlyList<string>? cc = null, IReadOnlyList<EmailAttachment>? attachments = null,
-        IReadOnlyDictionary<string, byte[]>? inlineImages = null, bool includeDefaultCc = false)
+        IReadOnlyDictionary<string, InlineEmailImage>? inlineImages = null, bool includeDefaultCc = false)
     {
         var message = new QueuedEmail(to, cc ?? [], subject, html, attachments, inlineImages, includeDefaultCc);
         var result = await SendAsync(message);
@@ -55,7 +53,7 @@ public class EmailSender(EmailService email, EmailFileStore files, IServiceScope
 
     public Task<DeliveryResult> SendNowAsync(IReadOnlyList<string> to, string subject, string html,
         IReadOnlyList<string>? cc = null, IReadOnlyList<EmailAttachment>? attachments = null,
-        IReadOnlyDictionary<string, byte[]>? inlineImages = null, bool includeDefaultCc = false) =>
+        IReadOnlyDictionary<string, InlineEmailImage>? inlineImages = null, bool includeDefaultCc = false) =>
         SendAsync(new QueuedEmail(to, cc ?? [], subject, html, attachments, inlineImages, includeDefaultCc));
 
     /// <summary>

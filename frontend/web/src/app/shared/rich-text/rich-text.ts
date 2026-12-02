@@ -35,11 +35,11 @@ const megabytes = (bytes: number) => Math.round((bytes / 1024 / 1024) * 10) / 10
 
 /** The editor's image hint, built from the loaded limits. */
 export function imageLimitsHelp(): string {
-  return `Images: up to ${IMAGE_LIMITS.maxCount}, ${megabytes(IMAGE_LIMITS.maxImageBytes)} MB each and ${megabytes(IMAGE_LIMITS.maxTotalBytes)} MB total after resizing.`;
+  return `Images: up to ${IMAGE_LIMITS.maxCount}, ${megabytes(IMAGE_LIMITS.maxImageBytes)} MB each and ${megabytes(IMAGE_LIMITS.maxTotalBytes)} MB total.`;
 }
 
 export function imageLimitMessage(): string {
-  return `Use up to ${IMAGE_LIMITS.maxCount} images, at most ${megabytes(IMAGE_LIMITS.maxImageBytes)} MB each and ${megabytes(IMAGE_LIMITS.maxTotalBytes)} MB in total after resizing.`;
+  return `Use up to ${IMAGE_LIMITS.maxCount} images, at most ${megabytes(IMAGE_LIMITS.maxImageBytes)} MB each and ${megabytes(IMAGE_LIMITS.maxTotalBytes)} MB in total.`;
 }
 
 export function imageSourceMessage(): string {
@@ -123,9 +123,9 @@ const BLOCK_TAGS = new Set([
   'h6',
   'center',
 ]);
-const PNG_PREFIX = 'data:image/png;base64,';
+const INLINE_IMAGE_SOURCE = /^data:image\/(?:png|gif);base64,/i;
 
-/** Allowlisted copy of a node: only PNG data images, safe links and a few inline styles survive. */
+/** Allowlisted copy of a node with inline image data, safe links and a few inline styles. */
 export function cleanNode(node: Node, depth = 0): Node {
   if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent ?? '');
   const fragment = document.createDocumentFragment();
@@ -134,7 +134,7 @@ export function cleanNode(node: Node, depth = 0): Node {
   if (SKIP_TAGS.has(tag)) return fragment;
   if (tag === 'img') {
     const src = node.getAttribute('src') ?? '';
-    if (!src.startsWith(PNG_PREFIX)) return fragment;
+    if (!INLINE_IMAGE_SOURCE.test(src)) return fragment;
     return newImage(src, node.getAttribute('alt') || 'Message image');
   }
   const children = Array.from(node.childNodes, (n) => cleanNode(n, depth + 1));
@@ -221,7 +221,7 @@ export function richTextIsEmpty(html: string | null | undefined): boolean {
   return !info.text.trim() && !info.images;
 }
 
-export function pngBytes(dataUrl: string): number {
+export function inlineImageBytes(dataUrl: string): number {
   const base64 = dataUrl.split(',')[1] ?? '';
   const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
   return Math.max(0, Math.floor((base64.length * 3) / 4) - padding);
@@ -237,7 +237,7 @@ export function imageBudget(root: ParentNode): ImageBudget {
   const images = Array.from(root.querySelectorAll('img'));
   return {
     count: images.length,
-    bytes: images.reduce((sum, i) => sum + pngBytes(i.getAttribute('src') ?? ''), 0),
+    bytes: images.reduce((sum, i) => sum + inlineImageBytes(i.getAttribute('src') ?? ''), 0),
   };
 }
 
@@ -249,7 +249,7 @@ export function fitScale(scale: number, size: number, available: number): number
 /** Re-encodes an image as a static PNG (max 1600 px) and reserves it in the budget. An image
  * that is too large after the resize is encoded smaller (scaled down) until it fits the smaller
  * of its own limit and what is left of the total. */
-export async function toPng(blob: Blob, budget: ImageBudget): Promise<string> {
+async function toPng(blob: Blob, budget: ImageBudget): Promise<string> {
   if (!blob.type.startsWith('image/') || blob.size > IMAGE_LIMITS.maxSourceBytes)
     throw new Error(imageSourceMessage());
   const available = Math.min(IMAGE_LIMITS.maxImageBytes, IMAGE_LIMITS.maxTotalBytes - budget.bytes);
@@ -266,7 +266,7 @@ export async function toPng(blob: Blob, budget: ImageBudget): Promise<string> {
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
       canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
       const png = canvas.toDataURL('image/png');
-      const size = pngBytes(png);
+      const size = inlineImageBytes(png);
       if (!size) throw new Error('Could not read this image.');
       if (size <= available) {
         budget.count++;
@@ -282,6 +282,32 @@ export async function toPng(blob: Blob, budget: ImageBudget): Promise<string> {
   }
 }
 
+/** Keep GIF bytes intact so all frames and timing reach the email. */
+export function toInlineImage(blob: Blob, budget: ImageBudget): Promise<string> {
+  if (blob.type !== 'image/gif') return toPng(blob, budget);
+  if (blob.size > IMAGE_LIMITS.maxSourceBytes)
+    return Promise.reject(new Error(imageSourceMessage()));
+  const available = Math.min(IMAGE_LIMITS.maxImageBytes, IMAGE_LIMITS.maxTotalBytes - budget.bytes);
+  if (budget.count >= IMAGE_LIMITS.maxCount || blob.size > available)
+    return Promise.reject(new Error(imageLimitMessage()));
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read this image.'));
+    reader.onload = () => {
+      const source = reader.result;
+      if (typeof source !== 'string' || !INLINE_IMAGE_SOURCE.test(source) || blob.size === 0) {
+        reject(new Error('Could not read this image.'));
+        return;
+      }
+      budget.count++;
+      budget.bytes += blob.size;
+      resolve(source);
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
 /** A paste turned into clean nodes; skipped counts images that couldn't be copied. */
 export interface PasteResult {
   nodes: Node[];
@@ -294,8 +320,8 @@ export type RemoteImageFetcher = (url: string) => Promise<Blob | undefined>;
 
 /**
  * Text and images from the clipboard. Formatted content (web pages, Docs, Word, Outlook) keeps its
- * basic formatting and images; each image is fetched and re-encoded as PNG. Web images the browser
- * can't read go through fetchRemote; Word and Outlook point their HTML at local temp files, so
+ * basic formatting and images. GIFs retain their frames. Web images the browser can't read
+ * go through fetchRemote. Word and Outlook point their HTML at local temp files, so
  * those images come from the clipboard's RTF copy. Anything else falls back to image files on the
  * clipboard, otherwise it is skipped.
  */
@@ -318,7 +344,7 @@ export async function readPaste(
       return null;
     }
     try {
-      return await toPng(blob, budget);
+      return await toInlineImage(blob, budget);
     } catch (error) {
       if (error instanceof Error && error.message === imageLimitMessage()) result.overLimit = true;
       return null;
@@ -341,8 +367,8 @@ export async function readPaste(
         blob = await fetchImage(src);
         if (!blob && /^https?:\/\//i.test(src)) blob = await fetchRemote?.(src);
       }
-      const png = await convert(blob ?? files.shift());
-      if (png) img.setAttribute('src', png);
+      const source = await convert(blob ?? files.shift());
+      if (source) img.setAttribute('src', source);
       else {
         img.remove();
         result.skipped++;
@@ -355,9 +381,12 @@ export async function readPaste(
   // Plain text, then any copied image files (screenshots, images copied from a file browser).
   if (text) result.nodes.push(...richNodes(text));
   for (const file of files) {
-    const png = await convert(file);
-    if (png)
-      result.nodes.push(newImage(png, file.name || 'Message image'), document.createElement('br'));
+    const source = await convert(file);
+    if (source)
+      result.nodes.push(
+        newImage(source, file.name || 'Message image'),
+        document.createElement('br'),
+      );
     else result.skipped++;
   }
   return result;

@@ -26,12 +26,12 @@ import {
   pasteMessage,
   readPaste,
   richNodes,
-  toPng,
+  toInlineImage,
 } from './rich-text';
 
 /**
  * Message editor with a formatting toolbar and inline images. The value is the editor's HTML;
- * pasted content keeps its basic formatting and images (re-encoded as PNG).
+ * pasted content keeps its basic formatting and inline images.
  */
 @Component({
   selector: 'app-rich-text-editor',
@@ -158,8 +158,8 @@ export class RichTextEditorComponent implements OnChanges {
     }
     this.processing.set(true);
     try {
-      const png = await toPng(file, imageBudget(this.editor.nativeElement));
-      this.insert([newImage(png, file.name), document.createElement('br')]);
+      const source = await toInlineImage(file, imageBudget(this.editor.nativeElement));
+      this.insert([newImage(source, file.name), document.createElement('br')]);
     } catch (error) {
       this.toast.error(error instanceof Error ? error.message : 'Could not read this image.');
     } finally {

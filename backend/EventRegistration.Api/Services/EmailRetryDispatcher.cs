@@ -81,9 +81,12 @@ public class EmailRetryDispatcher(AppDbContext db, PassService pass, EmailSender
         if (row.Kind == EmailRetryKinds.Message)
         {
             // Rows queued before emails were saved as files.
-            var message = JsonSerializer.Deserialize<QueuedEmail>(row.SnapshotJson ?? "null");
-            if (message is null)
+            var legacy = JsonSerializer.Deserialize<LegacyQueuedEmail>(row.SnapshotJson ?? "null");
+            if (legacy is null)
                 return (DeliveryResult.Failed, "No message to send.");
+            var images = legacy.InlineImages?.ToDictionary(image => image.Key, image => new InlineEmailImage(image.Value));
+            var message = new QueuedEmail(legacy.To, legacy.Cc, legacy.Subject, legacy.Html,
+                legacy.Attachments, images, legacy.IncludeDefaultCc);
             return (await sender.SendAsync(message), null);
         }
         if (row.Kind is EmailRetryKinds.MailPlan or EmailRetryKinds.MailReminder)
@@ -120,6 +123,11 @@ public class EmailRetryDispatcher(AppDbContext db, PassService pass, EmailSender
         // Saves PassEmailSentAt (pass) and the calendar sequence bump with the row.
         return (delivery.Sent ? DeliveryResult.Sent : DeliveryResult.Failed, null);
     }
+
+    // Older JSON snapshots used base64 strings for inline PNGs.
+    private sealed record LegacyQueuedEmail(IReadOnlyList<string> To, IReadOnlyList<string> Cc, string Subject,
+        string Html, IReadOnlyList<EmailAttachment>? Attachments, IReadOnlyDictionary<string, byte[]>? InlineImages,
+        bool IncludeDefaultCc = false);
 }
 
 public class EmailRetryScheduler(IServiceScopeFactory scopes, ILogger<EmailRetryScheduler> log) : BackgroundService

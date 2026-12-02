@@ -249,9 +249,10 @@ description laid out exactly as you typed it.
 
 ### Composed emails, attachments and receivers
 
-- **Compose** an invitation with To / CC, a subject and a message (inline images allowed). Files
-  added under **Attachments** travel inside the email — **25 MB** for the whole message including
-  its images. A refused attachment shows why; nothing is sent.
+- **Compose** an invitation with To / CC, a subject and a message. Use **Insert image** to place
+  the original GIF in the message body. Recipients see the animation in supported mail clients
+  with animations enabled. The whole email, including images and files added under
+  **Attachments**, must stay under **25 MB**. A refused attachment shows why.
 - The **To** field also accepts **`*@company.com`**: it stands for every active user of that
   domain. The server expands it when you save; the pattern itself is never emailed.
 - Recipients go out in batches of at most **100 per message**; a banner shows **Sending… X of Y**.
@@ -267,7 +268,9 @@ event registrants) plus typed addresses:
 - **`*@company.com`** in the address field expands to that domain's active users.
 - Tick people off under **Remove members** to exclude them from the list; exclusions are kept on
   the plan.
-- Each day has its own subject/message and can carry **attachments** (25 MB per email).
+- Each day has its own subject and message. Under **Days & messages**, use **Insert image**
+  to place the original GIF in that day's email body. Recipients with animations enabled in a
+  supported mail client see it play. Use **Add files** for attachments (25 MB per email).
 - **Send immediately** queues the one day for the next scheduler tick (about 15 seconds) instead
   of waiting for its date; the same live **Sending… X of Y** progress appears.
 - A Viber-only plan **cannot carry attachments** (they are sent by email).
