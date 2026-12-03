@@ -31,27 +31,43 @@
   </div>
 
   @if (tab() === 'Raffle') {
-    <app-activity-browser kind="Raffle" [(selected)]="raffle" (playActivity)="play($event)">
-      @if (raffle(); as a) {
-        <app-raffle-editor
-          [activity]="a"
-          (activityChange)="raffle.set($event)"
-          (playActivity)="play($event)"
-        />
+    <app-activity-browser
+      #raffleBrowser
+      kind="Raffle"
+      [(selected)]="raffle"
+      (playActivity)="play($event)"
+    >
+      @for (data of raffleBrowser.raffleEditors(); track data) {
+        @if (raffle(); as a) {
+          <app-raffle-editor
+            [activity]="a"
+            [initialParticipants]="data.participants"
+            [initialDraws]="data.draws"
+            [photosEnabled]="!raffleBrowser.editorLoading()"
+            (activityChange)="raffle.set($event)"
+            (playActivity)="play($event)"
+          />
+        }
       }
     </app-activity-browser>
   } @else {
     <app-activity-browser
+      #nominationBrowser
       kind="Nomination"
       [(selected)]="nomination"
       (playActivity)="playNomination($event)"
     >
-      @if (nomination(); as a) {
-        <app-nomination-editor
-          [activity]="a"
-          (activityChange)="nomination.set($event)"
-          (playActivity)="playNomination($event)"
-        />
+      @for (data of nominationBrowser.nominationEditors(); track data) {
+        @if (nomination(); as a) {
+          <app-nomination-editor
+            [activity]="a"
+            [initialParticipants]="data.participants"
+            [initialLive]="data.live"
+            [photosEnabled]="!nominationBrowser.editorLoading()"
+            (activityChange)="nomination.set($event)"
+            (playActivity)="playNomination($event)"
+          />
+        }
       }
     </app-activity-browser>
   }

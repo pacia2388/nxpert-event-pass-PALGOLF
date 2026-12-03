@@ -206,9 +206,29 @@
 }
 
 .ap-entry-count {
-  min-width: 2ch;
-  text-align: center;
+  box-sizing: border-box;
+  inline-size: 3.25rem;
+  min-block-size: 2rem;
+  padding: 0 4px;
+  border: 1px solid var(--mat-sys-outline-variant, #ddd);
+  border-radius: 6px;
+  background: var(--mat-sys-surface, #fff);
+  color: inherit;
+  font: inherit;
   font-weight: 600;
+  text-align: center;
+  appearance: textfield;
+
+  &::-webkit-inner-spin-button,
+  &::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--pg-blue);
+    outline-offset: 1px;
+  }
 }
 
 .ap-status {

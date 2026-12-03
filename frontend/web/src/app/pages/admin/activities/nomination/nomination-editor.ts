@@ -1,12 +1,14 @@
 import {
   Component,
+  DestroyRef,
   computed,
   effect,
   inject,
+  input,
+  linkedSignal,
   model,
   output,
   signal,
-  untracked,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -16,7 +18,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { Observable, filter } from 'rxjs';
+import { Observable, Subscription, filter } from 'rxjs';
 import { ApiService } from '../../../../core/api.service';
 import { ConfirmService } from '../../../../core/confirm.service';
 import {
@@ -54,12 +56,17 @@ export class NominationEditorComponent {
   private toast = inject(ToastService);
   private confirm = inject(ConfirmService);
   private realtime = inject(RealtimeService);
+  private readonly destroyRef = inject(DestroyRef);
+  private boardRequest?: Subscription;
 
   readonly activity = model.required<Activity>();
   /** Asks the page to open the full-screen live board for this nomination. */
   readonly playActivity = output<number>();
-  readonly participants = signal<ActivityParticipant[]>([]);
-  readonly live = signal<NominationLive | null>(null);
+  readonly initialParticipants = input.required<ActivityParticipant[]>();
+  readonly initialLive = input.required<NominationLive | null>();
+  readonly photosEnabled = input(true);
+  readonly participants = linkedSignal(() => this.initialParticipants());
+  readonly live = linkedSignal(() => this.initialLive());
   readonly results = signal<NominationResultPlace[] | null>(null);
   readonly busy = signal(false);
 
@@ -92,7 +99,6 @@ export class NominationEditorComponent {
       const a = this.activity();
       this.picks = a.maxPicks;
       this.places = a.places;
-      untracked(() => this.loadBoard());
     });
     // A ballot, open or close anywhere: refresh the board and who voted.
     this.realtime.nominationChanged$
@@ -114,12 +120,21 @@ export class NominationEditorComponent {
 
   private loadBoard(): void {
     const a = this.activity();
+    this.boardRequest?.unsubscribe();
     this.results.set(null);
     if (a.status === 'Draft') {
       this.live.set(null);
       return;
     }
-    this.api.nominationLive(a.id).subscribe((l) => this.live.set(l));
+    this.boardRequest = this.api
+      .nominationLive(a.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (board) => {
+          if (this.activity().id === a.id) this.live.set(board);
+        },
+        error: () => {},
+      });
   }
 
   saveSettings(): void {
@@ -133,7 +148,7 @@ export class NominationEditorComponent {
       .updateActivity(a.id, { title: a.title, maxPicks: this.picks, places: this.places })
       .subscribe({
         next: (saved) => {
-          this.activity.set(saved);
+          this.applyActivity(saved);
           this.toast.success('Saved.');
         },
         error: () => {
@@ -145,20 +160,21 @@ export class NominationEditorComponent {
 
   open(): void {
     this.run(this.api.openNomination(this.activity().id), (saved) => {
-      this.activity.set(saved);
-      if (this.notSent()) this.toast.info('Voting is open. Send the links so people can vote.');
+      if (this.applyActivity(saved) && this.notSent())
+        this.toast.info('Voting is open. Send the links so people can vote.');
     });
   }
 
   async close(): Promise<void> {
+    const id = this.activity().id;
     const ok = await this.confirm.confirm({
       title: 'Close voting?',
       message: 'Links stop working and the winners can be shown. You can open it again later.',
       confirmText: 'Close voting',
       tone: 'error',
     });
-    if (!ok) return;
-    this.run(this.api.closeNomination(this.activity().id), (saved) => this.activity.set(saved));
+    if (!ok || this.destroyRef.destroyed || this.activity().id !== id) return;
+    this.run(this.api.closeNomination(id), (saved) => this.applyActivity(saved));
   }
 
   sendLinks(): void {
@@ -172,19 +188,44 @@ export class NominationEditorComponent {
 
   /** Picks up a status change made elsewhere (Play opens voting). */
   reload(): void {
-    this.api.activity(this.activity().id).subscribe((a) => this.activity.set(a));
+    this.api
+      .activity(this.activity().id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (activity) => this.applyActivity(activity),
+        error: () => {},
+      });
   }
 
   showWinners(): void {
-    this.api.nominationResults(this.activity().id).subscribe((r) => this.results.set(r));
+    const id = this.activity().id;
+    this.api
+      .nominationResults(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (results) => {
+          if (this.activity().id === id && this.activity().status === 'Closed') {
+            this.results.set(results);
+          }
+        },
+        error: () => {},
+      });
+  }
+
+  private applyActivity(activity: Activity): boolean {
+    if (this.destroyRef.destroyed || this.activity().id !== activity.id) return false;
+    this.activity.set(activity);
+    this.loadBoard();
+    return true;
   }
 
   private run<T>(call: Observable<T>, next: (v: T) => void): void {
+    const id = this.activity().id;
     this.busy.set(true);
     call.subscribe({
       next: (v) => {
         this.busy.set(false);
-        next(v);
+        if (!this.destroyRef.destroyed && this.activity().id === id) next(v);
       },
       // The error toast is shown by the HTTP interceptor.
       error: () => this.busy.set(false),

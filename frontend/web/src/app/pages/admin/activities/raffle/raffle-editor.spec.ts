@@ -3,7 +3,9 @@ import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatSelectHarness } from '@angular/material/select/testing';
 import { of, Subject } from 'rxjs';
 import { ApiService } from '../../../../core/api.service';
+import { ConfirmService } from '../../../../core/confirm.service';
 import { Activity, ActivityParticipant, RafflePrize } from '../../../../core/models';
+import { ToastService } from '../../../../core/toast.service';
 import { RaffleEditorComponent } from './raffle-editor';
 
 describe('Raffle prize quantity', () => {
@@ -39,6 +41,8 @@ describe('Raffle prize quantity', () => {
       };
       const fixture = TestBed.createComponent(RaffleEditorComponent);
       fixture.componentRef.setInput('activity', activity);
+      fixture.componentRef.setInput('initialParticipants', []);
+      fixture.componentRef.setInput('initialDraws', []);
       fixture.detectChanges();
 
       const root = fixture.nativeElement as HTMLElement;
@@ -81,7 +85,25 @@ describe('Raffle prize ordering and participant search', () => {
     ],
   };
 
-  function render(api: Partial<ApiService>) {
+  function entrant(overrides: Partial<ActivityParticipant> = {}): ActivityParticipant {
+    return {
+      id: 1,
+      name: 'Ana Cruz',
+      email: 'ana@example.com',
+      entries: 1,
+      userId: null,
+      gender: null,
+      hasPhoto: false,
+      external: true,
+      inviteStatus: 'Pending',
+      sentAt: null,
+      submittedAt: null,
+      hasWon: false,
+      ...overrides,
+    };
+  }
+
+  function render(api: Partial<ApiService>, participants: ActivityParticipant[] = []) {
     TestBed.configureTestingModule({
       providers: [
         {
@@ -98,6 +120,8 @@ describe('Raffle prize ordering and participant search', () => {
     });
     const fixture = TestBed.createComponent(RaffleEditorComponent);
     fixture.componentRef.setInput('activity', activity);
+    fixture.componentRef.setInput('initialParticipants', participants);
+    fixture.componentRef.setInput('initialDraws', []);
     fixture.detectChanges();
     return fixture;
   }
@@ -182,27 +206,98 @@ describe('Raffle prize ordering and participant search', () => {
     expect(copyActivityParticipants).toHaveBeenCalledWith(1, 8);
   });
 
-  it('filters the list by name or email and updates the matching participant', async () => {
-    const participants: ActivityParticipant[] = [
-      { id: 1, name: 'Ana Cruz', email: 'ana@example.com', entries: 1 },
-      { id: 2, name: 'Ben Reyes', email: 'golfer@example.com', entries: 2 },
-    ].map((p) => ({
-      ...p,
-      userId: null,
-      gender: null,
-      hasPhoto: false,
-      external: true,
-      inviteStatus: 'Pending',
-      sentAt: null,
-      submittedAt: null,
-      hasWon: false,
-    }));
+  it('saves a typed count on Enter and restores the saved count if a later change fails', () => {
+    const accepted = new Subject<void>();
+    const rejected = new Subject<void>();
+    const setParticipantEntries = vi
+      .fn(() => accepted)
+      .mockReturnValueOnce(accepted)
+      .mockReturnValueOnce(rejected);
+    const fixture = render({ setParticipantEntries }, [entrant()]);
+    const root = fixture.nativeElement as HTMLElement;
+    const field = root.querySelector<HTMLInputElement>('input[aria-label="Entries for Ana Cruz"]')!;
+    field.focus();
+    field.value = '50';
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+
+    expect(setParticipantEntries).toHaveBeenCalledExactlyOnceWith(1, 1, 50);
+    expect(field.disabled).toBe(true);
+    expect(field.value).toBe('50');
+    expect(root.querySelectorAll('.rw-slice')).toHaveLength(1);
+
+    accepted.next();
+    accepted.complete();
+    fixture.detectChanges();
+    expect(field.disabled).toBe(false);
+    expect(field.value).toBe('50');
+    expect(root.querySelectorAll('.rw-slice')).toHaveLength(50);
+
+    field.value = '51';
+    field.dispatchEvent(new FocusEvent('blur'));
+    expect(setParticipantEntries).toHaveBeenLastCalledWith(1, 1, 51);
+    rejected.error(new Error('Save failed'));
+    fixture.detectChanges();
+    expect(setParticipantEntries).toHaveBeenCalledTimes(2);
+    expect(field.disabled).toBe(false);
+    expect(field.value).toBe('50');
+    expect(root.querySelectorAll('.rw-slice')).toHaveLength(50);
+  });
+
+  it('validates the typed count and keeps the existing zero-entry behavior', async () => {
     const setParticipantEntries = vi.fn(() => of(undefined));
-    const fixture = render({
-      activity: () => of(activity),
-      activityParticipants: () => of(participants.map((participant) => ({ ...participant }))),
-      setParticipantEntries,
-    });
+    const fixture = render({ setParticipantEntries }, [
+      entrant(),
+      entrant({ id: 2, name: 'Ben Reyes', email: 'ben@example.com', hasWon: true }),
+    ]);
+    const confirm = vi.spyOn(TestBed.inject(ConfirmService), 'confirm').mockResolvedValue(false);
+    const warning = vi.spyOn(TestBed.inject(ToastService), 'warning').mockImplementation(() => {});
+    const root = fixture.nativeElement as HTMLElement;
+    const field = root.querySelector<HTMLInputElement>('input[aria-label="Entries for Ana Cruz"]')!;
+    const winner = root.querySelector<HTMLInputElement>(
+      'input[aria-label="Entries for Ben Reyes"]',
+    )!;
+    const enter = (input: HTMLInputElement, value: string) => {
+      input.value = value;
+      input.dispatchEvent(new FocusEvent('blur'));
+      fixture.detectChanges();
+    };
+
+    for (const invalid of ['', '-1', '1.5', '1001']) {
+      enter(field, invalid);
+      expect(field.value).toBe('1');
+    }
+    expect(warning).toHaveBeenCalledTimes(4);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(setParticipantEntries).not.toHaveBeenCalled();
+
+    enter(field, '0');
+    await fixture.whenStable();
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(field.value).toBe('1');
+    expect(setParticipantEntries).not.toHaveBeenCalled();
+
+    enter(winner, '0');
+    expect(setParticipantEntries).toHaveBeenCalledExactlyOnceWith(1, 2, 0);
+    expect(winner.value).toBe('0');
+    expect(root.querySelectorAll('.ap-row')).toHaveLength(2);
+    expect(root.querySelectorAll('.rw-slice')).toHaveLength(1);
+  });
+
+  it('filters the list by name or email and updates the matching participant', async () => {
+    const participants = [
+      entrant(),
+      entrant({ id: 2, name: 'Ben Reyes', email: 'golfer@example.com', entries: 2 }),
+    ];
+    const setParticipantEntries = vi.fn(() => of(undefined));
+    const fixture = render(
+      {
+        activity: () => of(activity),
+        activityParticipants: () => of(participants.map((participant) => ({ ...participant }))),
+        setParticipantEntries,
+      },
+      participants,
+    );
     await fixture.whenStable();
     const initialSlices = fixture.componentInstance.slices();
     fixture.componentInstance.reload();
@@ -229,7 +324,7 @@ describe('Raffle prize ordering and participant search', () => {
       .click();
     fixture.detectChanges();
     expect(setParticipantEntries).toHaveBeenCalledWith(1, 2, 3);
-    expect(root.querySelector('.ap-entry-count')?.textContent).toBe('3');
+    expect(root.querySelector<HTMLInputElement>('.ap-entry-count')?.value).toBe('3');
     expect(root.querySelectorAll('.rw-slice')).toHaveLength(4);
 
     find('missing');

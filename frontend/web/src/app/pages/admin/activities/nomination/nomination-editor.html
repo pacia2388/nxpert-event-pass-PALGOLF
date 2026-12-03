@@ -133,6 +133,8 @@
   <app-activity-participants
     [activityId]="a.id"
     kind="Nomination"
+    [initialParticipants]="initialParticipants()"
+    [photosEnabled]="photosEnabled()"
     [canSendLinks]="a.status === 'Open'"
     [(participants)]="participants"
   />

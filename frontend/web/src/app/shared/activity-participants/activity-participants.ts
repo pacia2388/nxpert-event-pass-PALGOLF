@@ -1,5 +1,8 @@
 import {
   Component,
+  DestroyRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -7,7 +10,9 @@ import {
   linkedSignal,
   model,
   signal,
+  untracked,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
@@ -18,7 +23,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { forkJoin } from 'rxjs';
+import { Subscription, finalize, forkJoin, of } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { ConfirmService } from '../../core/confirm.service';
 import {
@@ -63,9 +68,16 @@ export class ActivityParticipantsComponent {
   private toast = inject(ToastService);
   private confirm = inject(ConfirmService);
   private dialog = inject(MatDialog);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private rosterWork = new Subscription();
+  private rosterId: number | null = null;
+  private readonly photoRoster = signal<{ id: number; work: Subscription } | null>(null);
 
   readonly activityId = input.required<number>();
   readonly kind = input.required<ActivityKind>();
+  readonly initialParticipants = input<ActivityParticipant[] | null>(null);
+  readonly photosEnabled = input(true);
   /** Nomination: links can be (re)sent only while it is open. */
   readonly canSendLinks = input(false);
   /** The loaded list; the raffle wheel draws from it. */
@@ -78,6 +90,8 @@ export class ActivityParticipantsComponent {
   readonly events = signal<EventDto[]>([]);
   readonly otherActivities = signal<ActivityListItem[]>([]);
   readonly totalEntries = computed(() => this.participants().reduce((n, p) => n + p.entries, 0));
+  protected readonly maxEntries = 1000;
+  protected readonly pendingEntries = signal<ReadonlyMap<number, number>>(new Map());
   protected readonly addMethods = computed(() => {
     const raffle = this.kind() === 'Raffle';
     return [
@@ -120,18 +134,86 @@ export class ActivityParticipantsComponent {
   });
 
   constructor() {
-    effect(() => this.load(this.activityId()));
-    this.api.listContacts().subscribe((c) => this.contacts.set(c));
-    this.api.listEvents().subscribe((e) => this.events.set(e));
+    this.destroyRef.onDestroy(() => this.rosterWork.unsubscribe());
+    effect(() => {
+      const id = this.activityId();
+      const initial = this.initialParticipants();
+      untracked(() => this.load(id, initial));
+    });
+
+    effect((onCleanup) => {
+      const roster = this.photoRoster();
+      if (!roster || !this.photosEnabled()) return;
+
+      const work = new Subscription();
+      roster.work.add(work);
+      onCleanup(() => work.unsubscribe());
+      let frame = 0;
+      const render = afterNextRender(
+        () => {
+          // The first frame gives the usable roster a chance to paint before fetching the map.
+          frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(() => {
+              if (this.photoRoster() === roster && this.activityId() === roster.id) {
+                this.fetchPhotos(roster.id, work);
+              }
+            });
+          });
+        },
+        { injector: this.injector },
+      );
+      work.add(() => {
+        render.destroy();
+        cancelAnimationFrame(frame);
+      });
+    });
+
+    this.api
+      .listContacts()
+      .pipe(takeUntilDestroyed())
+      .subscribe((c) => this.contacts.set(c));
+    this.api
+      .listEvents()
+      .pipe(takeUntilDestroyed())
+      .subscribe((e) => this.events.set(e));
   }
 
-  load(id: number): void {
-    this.api.activityParticipants(id).subscribe((list) => {
-      this.participants.set(list);
-      // Photos are large: one request after the list, only when someone has one.
-      if (list.some((p) => p.hasPhoto))
-        this.api.activityPhotos(id).subscribe((photos) => this.photos.set(photos));
-    });
+  load(id: number, initial: ActivityParticipant[] | null = null): void {
+    this.rosterWork.unsubscribe();
+    const work = new Subscription();
+    this.rosterWork = work;
+    this.photoRoster.set(null);
+    if (this.rosterId !== id) {
+      this.rosterId = id;
+      this.photos.set({});
+    }
+
+    const roster = initial ? of(initial) : this.api.activityParticipants(id);
+    work.add(
+      roster.subscribe({
+        next: (list) => {
+          if (this.activityId() !== id) return;
+          this.participants.set(list);
+          if (!list.some((participant) => participant.hasPhoto)) {
+            this.photos.set({});
+          } else {
+            this.photoRoster.set({ id, work });
+          }
+        },
+        error: () => {},
+      }),
+    );
+  }
+
+  private fetchPhotos(id: number, work: Subscription): void {
+    work.add(
+      this.api.activityPhotos(id, { quiet: true }).subscribe({
+        next: (map) => {
+          if (this.activityId() === id) this.photos.set(map);
+        },
+        error: () => {},
+      }),
+    );
   }
 
   loadOtherActivities(): void {
@@ -183,6 +265,7 @@ export class ActivityParticipantsComponent {
   }
 
   openExternal(): void {
+    const id = this.activityId();
     this.dialog
       .open<ExternalParticipantDialogComponent, unknown, ExternalParticipantRequest>(
         ExternalParticipantDialogComponent,
@@ -190,31 +273,60 @@ export class ActivityParticipantsComponent {
       )
       .afterClosed()
       .subscribe((body) => {
-        if (!body) return;
-        this.api.addExternalParticipant(this.activityId(), body).subscribe(() => {
+        if (!body || this.destroyRef.destroyed || this.activityId() !== id) return;
+        this.api.addExternalParticipant(id, body).subscribe(() => {
           this.toast.success(`${body.name} added.`);
-          this.load(this.activityId());
+          if (!this.destroyRef.destroyed && this.activityId() === id) this.load(id);
         });
       });
   }
 
+  commitEntries(p: ActivityParticipant, input: HTMLInputElement): void {
+    const entries = input.valueAsNumber;
+    input.value = String(p.entries);
+    this.setEntries(p, entries);
+  }
+
   setEntries(p: ActivityParticipant, entries: number): void {
+    if (entries === p.entries || this.pendingEntries().has(p.id)) return;
+    if (!Number.isInteger(entries) || entries < 0 || entries > this.maxEntries) {
+      this.toast.warning(`Enter a whole number from 0 to ${this.maxEntries.toLocaleString()}.`);
+      return;
+    }
+
     // A winner stays on the list; 0 only takes them off the wheel.
-    if (entries < 1 && !p.hasWon) {
+    if (entries === 0 && !p.hasWon) {
       void this.remove(p);
       return;
     }
-    if (entries < 0) return;
+
+    const id = this.activityId();
+    this.pendingEntries.update((pending) => new Map(pending).set(p.id, entries));
     this.api
-      .setParticipantEntries(this.activityId(), p.id, entries)
-      .subscribe(() =>
-        this.participants.update((list) =>
-          list.map((x) => (x.id === p.id ? { ...x, entries } : x)),
-        ),
-      );
+      .setParticipantEntries(id, p.id, entries)
+      .pipe(
+        finalize(() => {
+          this.pendingEntries.update((pending) => {
+            const remaining = new Map(pending);
+            remaining.delete(p.id);
+            return remaining;
+          });
+        }),
+      )
+      .subscribe({
+        next: () => {
+          if (!this.destroyRef.destroyed && this.activityId() === id) {
+            this.participants.update((list) =>
+              list.map((x) => (x.id === p.id ? { ...x, entries } : x)),
+            );
+          }
+        },
+        error: () => {},
+      });
   }
 
   async remove(p: ActivityParticipant): Promise<void> {
+    const id = this.activityId();
     const ok = await this.confirm.confirm({
       title: 'Remove from the list?',
       message:
@@ -224,9 +336,9 @@ export class ActivityParticipantsComponent {
       confirmText: 'Remove',
       tone: 'error',
     });
-    if (!ok) return;
+    if (!ok || this.destroyRef.destroyed || this.activityId() !== id) return;
     this.api
-      .removeActivityParticipant(this.activityId(), p.id)
+      .removeActivityParticipant(id, p.id)
       .subscribe(() => this.participants.update((list) => list.filter((x) => x.id !== p.id)));
   }
 
@@ -242,14 +354,17 @@ export class ActivityParticipantsComponent {
     call: ReturnType<ApiService['addActivityParticipants']>,
     after?: (r: ParticipantAddResult) => void,
   ): void {
+    const id = this.activityId();
     this.busy.set(true);
     call.subscribe({
       next: (r) => {
         this.busy.set(false);
         const skipped = r.skipped ? ` (${r.skipped} skipped: already listed or no email)` : '';
         this.toast.success(`${r.added} added${skipped}.`);
-        after?.(r);
-        this.load(this.activityId());
+        if (!this.destroyRef.destroyed && this.activityId() === id) {
+          after?.(r);
+          this.load(id);
+        }
       },
       error: () => this.busy.set(false),
     });

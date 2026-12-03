@@ -1,31 +1,50 @@
 <section class="act-card act-main">
-  @if (selected(); as a) {
-    <div class="ab-head">
-      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ab-title">
-        <mat-label>Title</mat-label>
-        <input matInput [(ngModel)]="title" maxlength="300" (keydown.enter)="saveTitle()" />
-      </mat-form-field>
-      <button
-        mat-stroked-button
-        type="button"
-        (click)="saveTitle()"
-        [disabled]="title.trim() === a.title"
-      >
-        <mat-icon>save</mat-icon> Save title
-      </button>
-      <button
-        mat-icon-button
-        type="button"
-        class="ab-remove"
-        matTooltip="Delete"
-        [attr.aria-label]="'Delete ' + a.title"
-        (click)="remove(a)"
-      >
-        <mat-icon>delete_outline</mat-icon>
-      </button>
+  @if (editorLoading()) {
+    <div class="ab-state" role="status">
+      <mat-spinner diameter="36" aria-hidden="true" />
+      <span>Loading {{ noun() }}…</span>
     </div>
-    <ng-content />
-  } @else {
+  } @else if (selection()?.status === 'error') {
+    <div class="ab-state">
+      <p role="alert">Could not load this {{ noun() }}.</p>
+      <button mat-stroked-button type="button" (click)="pick(selection()!.id)">Retry</button>
+    </div>
+  }
+  @if (selected(); as a) {
+    @if (editorData() || !selection()) {
+      <div
+        class="ab-editor"
+        [class.ab-preparing]="editorLoading()"
+        [attr.inert]="editorLoading() ? '' : null"
+      >
+        <div class="ab-head">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ab-title">
+            <mat-label>Title</mat-label>
+            <input matInput [(ngModel)]="title" maxlength="300" (keydown.enter)="saveTitle()" />
+          </mat-form-field>
+          <button
+            mat-stroked-button
+            type="button"
+            (click)="saveTitle()"
+            [disabled]="title.trim() === a.title"
+          >
+            <mat-icon>save</mat-icon> Save title
+          </button>
+          <button
+            mat-icon-button
+            type="button"
+            class="ab-remove"
+            matTooltip="Delete"
+            [attr.aria-label]="'Delete ' + a.title"
+            (click)="remove(a)"
+          >
+            <mat-icon>delete_outline</mat-icon>
+          </button>
+        </div>
+        <ng-content />
+      </div>
+    }
+  } @else if (!selection()) {
     <!-- Blank entry: nothing picked yet. -->
     <form class="ab-blank" (ngSubmit)="create()">
       <mat-icon class="ab-blank-icon">{{ icon() }}</mat-icon>
@@ -63,28 +82,38 @@
       type="button"
       [matTooltip]="'New ' + noun()"
       [attr.aria-label]="'New ' + noun()"
-      (click)="selected.set(null)"
+      (click)="clearSelection()"
     >
       <mat-icon>add</mat-icon>
     </button>
   </div>
   @for (it of items(); track it.id) {
-    <div class="ab-row" [class.active]="it.id === selected()?.id">
+    @let loadingSelection = it.id === activeId() && editorLoading();
+    <div class="ab-row" [class.active]="it.id === activeId()">
       <button
         type="button"
         class="ab-row-main"
-        [attr.aria-current]="it.id === selected()?.id"
+        [attr.aria-current]="it.id === activeId()"
+        [attr.aria-busy]="loadingSelection ? true : null"
         (click)="pick(it.id)"
       >
-        <span class="ab-row-icon"
-          ><mat-icon>{{ icon() }}</mat-icon></span
-        >
+        <span class="ab-row-icon" aria-hidden="true">
+          @if (loadingSelection) {
+            <mat-spinner diameter="20" />
+          } @else {
+            <mat-icon>{{ icon() }}</mat-icon>
+          }
+        </span>
         <span class="ab-row-text">
           <strong>{{ it.title }}</strong>
-          <span class="ab-muted">
-            {{ it.participantCount }} {{ it.participantCount === 1 ? 'person' : 'people' }} ·
-            {{ it.createdAt | date: 'd MMM y' }}
-          </span>
+          @if (loadingSelection) {
+            <span class="ab-muted">Loading…</span>
+          } @else {
+            <span class="ab-muted">
+              {{ it.participantCount }} {{ it.participantCount === 1 ? 'person' : 'people' }} ·
+              {{ it.createdAt | date: 'd MMM y' }}
+            </span>
+          }
           @if (it.kind === 'Nomination') {
             <span [class]="'status-pill ' + statusClass(it.status)">{{ it.status }}</span>
           }

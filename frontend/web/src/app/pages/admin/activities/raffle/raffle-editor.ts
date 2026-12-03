@@ -1,14 +1,17 @@
 import { DatePipe } from '@angular/common';
 import {
   Component,
+  DestroyRef,
   computed,
-  effect,
   inject,
+  input,
+  linkedSignal,
   model,
   output,
   signal,
   viewChild,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -46,10 +49,14 @@ import { buildSlices, sameWheelRoster } from './wheel-math';
 export class RaffleEditorComponent {
   private api = inject(ApiService);
   private confirm = inject(ConfirmService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly activity = model.required<Activity>();
-  readonly participants = signal<ActivityParticipant[]>([]);
-  readonly draws = signal<RaffleDraw[]>([]);
+  readonly initialParticipants = input.required<ActivityParticipant[]>();
+  readonly initialDraws = input.required<RaffleDraw[]>();
+  readonly photosEnabled = input(true);
+  readonly participants = linkedSignal(() => this.initialParticipants());
+  readonly draws = linkedSignal(() => this.initialDraws());
   readonly savingPrizeId = signal<number | null>(null);
   private readonly changingPrizeList = signal(false);
   readonly prizesBusy = computed(() => this.changingPrizeList() || this.savingPrizeId() !== null);
@@ -64,14 +71,6 @@ export class RaffleEditorComponent {
 
   newPrize = '';
   newQuantity = 1;
-
-  constructor() {
-    effect(() => this.loadDraws(this.activity().id));
-  }
-
-  loadDraws(id: number = this.activity().id): void {
-    this.api.raffleDraws(id).subscribe((d) => this.draws.set(d));
-  }
 
   // ---- Prizes ----
 
@@ -89,7 +88,7 @@ export class RaffleEditorComponent {
       a.id,
       this.api.addRafflePrize(a.id, name, this.newQuantity || 1).pipe(
         map((p) => {
-          if (this.activity().id === a.id) {
+          if (!this.destroyRef.destroyed && this.activity().id === a.id) {
             this.newPrize = '';
             this.newQuantity = 1;
           }
@@ -111,7 +110,7 @@ export class RaffleEditorComponent {
       .pipe(finalize(() => this.savingPrizeId.set(null)))
       .subscribe({
         next: (saved) => {
-          if (this.activity().id === id) this.replacePrize(saved);
+          if (!this.destroyRef.destroyed && this.activity().id === id) this.replacePrize(saved);
         },
         // The HTTP interceptor shows the error. The field already shows the saved quantity.
         error: () => {},
@@ -140,8 +139,9 @@ export class RaffleEditorComponent {
       confirmText: 'Delete',
       tone: 'error',
     });
+    if (!ok || this.destroyRef.destroyed || this.prizesBusy()) return;
     const a = this.activity();
-    if (!ok || this.prizesBusy() || a.id !== id) return;
+    if (a.id !== id) return;
     this.changePrizes(
       id,
       this.api.deleteRafflePrize(id, p.id).pipe(map(() => a.prizes.filter((x) => x.id !== p.id))),
@@ -152,7 +152,9 @@ export class RaffleEditorComponent {
     this.changingPrizeList.set(true);
     request.pipe(finalize(() => this.changingPrizeList.set(false))).subscribe({
       next: (prizes) => {
-        this.activity.update((a) => (a.id === id ? { ...a, prizes } : a));
+        if (!this.destroyRef.destroyed) {
+          this.activity.update((a) => (a.id === id ? { ...a, prizes } : a));
+        }
       },
       error: () => {},
     });
@@ -166,7 +168,24 @@ export class RaffleEditorComponent {
   /** Reloads everything after a Play session changed prizes, entries and winners. */
   reload(): void {
     const id = this.activity().id;
-    this.api.activity(id).subscribe((a) => this.activity.set(a));
+    this.api
+      .activity(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (activity) => {
+          if (this.activity().id === id) this.activity.set(activity);
+        },
+        error: () => {},
+      });
+    this.api
+      .raffleDraws(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (draws) => {
+          if (this.activity().id === id) this.draws.set(draws);
+        },
+        error: () => {},
+      });
     this.list()?.load(id);
   }
 }

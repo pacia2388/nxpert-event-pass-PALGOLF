@@ -914,8 +914,10 @@ export class ApiService {
     return this.http.get<ActivityParticipant[]>(this.url(`/api/activities/${id}/participants`));
   }
   /** Participant id -> photo data URL, only for those that have one. */
-  activityPhotos(id: number): Observable<Record<number, string>> {
-    return this.http.get<Record<number, string>>(this.url(`/api/activities/${id}/photos`));
+  activityPhotos(id: number, options?: { quiet?: boolean }): Observable<Record<number, string>> {
+    return this.http.get<Record<number, string>>(this.url(`/api/activities/${id}/photos`), {
+      context: options?.quiet ? new HttpContext().set(SKIP_ERROR_TOAST, true) : undefined,
+    });
   }
   addActivityParticipants(id: number, emails: string[]): Observable<ParticipantAddResult> {
     return this.http.post<ParticipantAddResult>(this.url(`/api/activities/${id}/participants`), {

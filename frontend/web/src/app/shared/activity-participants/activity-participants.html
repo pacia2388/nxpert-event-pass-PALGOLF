@@ -142,25 +142,39 @@
       </div>
 
       @if (kind() === 'Raffle') {
-        <div class="ap-entries" aria-label="Entries">
+        @let pending = pendingEntries().get(p.id);
+        <div class="ap-entries">
           <button
             mat-icon-button
             type="button"
             [attr.aria-label]="'One entry less for ' + p.name"
             (click)="setEntries(p, p.entries - 1)"
-            [disabled]="p.entries < 1"
+            [disabled]="p.entries < 1 || pending !== undefined"
           >
             <mat-icon>remove</mat-icon>
           </button>
-          <span class="ap-entry-count" [matTooltip]="p.entries ? '' : 'Off the wheel'">{{
-            p.entries
-          }}</span>
+          <input
+            #entryCount
+            class="ap-entry-count"
+            type="number"
+            inputmode="numeric"
+            min="0"
+            [max]="maxEntries"
+            step="1"
+            [attr.aria-label]="'Entries for ' + p.name"
+            [value]="pending ?? p.entries"
+            [disabled]="pending !== undefined"
+            [matTooltip]="p.entries ? '' : 'Off the wheel'"
+            (blur)="commitEntries(p, entryCount)"
+            (keydown.enter)="$event.preventDefault(); entryCount.blur()"
+            (keydown.escape)="entryCount.value = p.entries.toString(); entryCount.blur()"
+          />
           <button
             mat-icon-button
             type="button"
             [attr.aria-label]="'One entry more for ' + p.name"
             (click)="setEntries(p, p.entries + 1)"
-            [disabled]="p.entries >= 1000"
+            [disabled]="p.entries >= maxEntries || pending !== undefined"
           >
             <mat-icon>add</mat-icon>
           </button>

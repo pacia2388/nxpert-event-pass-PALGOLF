@@ -21,6 +21,31 @@
   gap: 20px;
 }
 
+.ab-editor,
+.ab-state {
+  display: flex;
+  flex-direction: column;
+}
+
+.ab-editor {
+  gap: 20px;
+}
+
+.ab-preparing {
+  visibility: hidden;
+}
+
+.ab-state {
+  min-height: 160px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+
+  p {
+    margin: 0;
+  }
+}
+
 .ab-head {
   display: flex;
   flex-wrap: wrap;
