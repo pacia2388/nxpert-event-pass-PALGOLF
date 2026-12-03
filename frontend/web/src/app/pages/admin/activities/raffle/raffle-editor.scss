@@ -55,7 +55,9 @@
   width: 100%;
 
   app-raffle-wheel {
-    flex: 0 1 320px;
+    --rw-disc-size: 360px;
+    flex: 0 1 560px;
+    max-width: 100%;
   }
 }
 

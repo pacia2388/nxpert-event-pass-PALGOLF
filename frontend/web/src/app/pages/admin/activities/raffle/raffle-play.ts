@@ -1,5 +1,15 @@
 import { DatePipe } from '@angular/common';
-import { Component, OnDestroy, computed, inject, signal, viewChildren } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  OnDestroy,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+  viewChildren,
+} from '@angular/core';
 import { A11yModule } from '@angular/cdk/a11y';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
@@ -19,7 +29,7 @@ import { ToastService } from '../../../../core/toast.service';
 import { AvatarComponent } from '../../../../shared/avatar/avatar';
 import { FireworksComponent } from './fireworks';
 import { RaffleWheelComponent } from './raffle-wheel';
-import { buildSlices } from './wheel-math';
+import { buildSlices, sameWheelRoster } from './wheel-math';
 
 export interface RafflePlayData {
   activityId: number;
@@ -75,12 +85,16 @@ export class RafflePlayComponent implements OnDestroy {
   readonly sideTab = signal<'prizes' | 'winners'>('prizes');
   readonly spinning = signal(false);
   readonly reveal = signal<Reveal | null>(null);
+  protected readonly wheelRows = signal(1);
 
-  readonly slices = computed(() => buildSlices(this.participants()));
+  private readonly wheelRoster = computed(() => this.participants().filter((p) => p.entries > 0), {
+    equal: sameWheelRoster,
+  });
+  readonly slices = computed(() => buildSlices(this.wheelRoster()));
   readonly wheelIndexes = computed(() =>
     Array.from({ length: this.activity()?.wheelCount ?? 0 }, (_, i) => i),
   );
-  readonly people = computed(() => this.participants().filter((p) => p.entries > 0).length);
+  readonly people = computed(() => this.wheelRoster().length);
   /** Why Spin can't go, or null. */
   readonly blocked = computed(() => {
     const a = this.activity();
@@ -93,9 +107,23 @@ export class RafflePlayComponent implements OnDestroy {
   });
 
   private wheels = viewChildren(RaffleWheelComponent);
+  private readonly wheelLayout = viewChild<ElementRef<HTMLDivElement>>('wheelLayout');
 
   constructor() {
     this.load(true);
+    effect((onCleanup) => {
+      const layout = this.wheelLayout()?.nativeElement;
+      if (!layout || typeof ResizeObserver === 'undefined') return;
+
+      const observer = new ResizeObserver(() => {
+        const rows = new Set(
+          Array.from(layout.children, (wheel) => (wheel as HTMLElement).offsetTop),
+        );
+        this.wheelRows.set(Math.max(1, rows.size));
+      });
+      observer.observe(layout);
+      onCleanup(() => observer.disconnect());
+    });
     // Real full screen where the browser allows it; the dialog already fills the window.
     document.documentElement.requestFullscreen?.().catch(() => undefined);
   }

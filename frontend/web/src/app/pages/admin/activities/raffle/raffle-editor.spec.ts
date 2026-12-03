@@ -198,8 +198,16 @@ describe('Raffle prize ordering and participant search', () => {
       hasWon: false,
     }));
     const setParticipantEntries = vi.fn(() => of(undefined));
-    const fixture = render({ activityParticipants: () => of(participants), setParticipantEntries });
+    const fixture = render({
+      activity: () => of(activity),
+      activityParticipants: () => of(participants.map((participant) => ({ ...participant }))),
+      setParticipantEntries,
+    });
     await fixture.whenStable();
+    const initialSlices = fixture.componentInstance.slices();
+    fixture.componentInstance.reload();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.slices()).toBe(initialSlices);
 
     const root = fixture.nativeElement as HTMLElement;
     const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;

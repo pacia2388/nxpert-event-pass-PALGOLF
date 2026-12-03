@@ -6,6 +6,7 @@
 
 // Thin gold scrollbars that match the dark stage (the browser default is a light grey bar).
 .rp-shell,
+.rp-stage,
 .rp-list,
 .rp-reveal,
 .rp-winners {
@@ -74,32 +75,47 @@
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(260px, 24vw, 380px);
-  gap: 24px;
-  padding: 16px 24px 24px;
+  gap: 20px;
+  padding: 8px 20px;
 }
 
 .rp-stage {
+  --rp-stage-height: 100cqh;
   min-width: 0;
   min-height: 0;
-  display: grid;
-  place-items: center;
+  display: flex;
+  overflow: auto;
+  scrollbar-gutter: stable;
   container-type: size;
 }
 
 .rp-wheels {
+  --rp-wheel-gap: 16px;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  align-items: center;
-  gap: 24px;
+  align-items: flex-start;
+  gap: var(--rp-wheel-gap);
   width: 100%;
+  margin: auto;
 
   &[data-count='1'] app-raffle-wheel {
-    // Fit the stage, including the 14px above the disc for the pointer.
-    max-width: min(100%, calc(100cqh - 14px));
+    --rw-disc-size: min(69%, max(240px, (100cqh - 42px) / 1.49));
+    max-width: none;
   }
   &:not([data-count='1']) app-raffle-wheel {
-    flex: 0 1 min(46vh, 420px);
+    flex: 0 1 min(50vh, 440px, max(240px, (100% - 16px) / 2));
+    max-width: 100%;
+  }
+
+  &.rp-wrapped {
+    --rw-viewport-height: max(
+      52cqw,
+      (var(--rp-stage-height) - (var(--rp-wheel-rows) - 1) * var(--rp-wheel-gap)) /
+        var(--rp-wheel-rows) - 42px
+    );
+    --rw-viewport-overflow: clip;
+    --rw-hover-spacer: none;
   }
 }
 
@@ -313,13 +329,21 @@
     padding: 12px 16px 16px;
   }
   .rp-stage {
+    --rp-stage-height: calc(100svh - 168px);
     container-type: normal;
+    scrollbar-gutter: auto;
   }
   .rp-wheels:not([data-count='1']) app-raffle-wheel {
     max-width: min(100%, 60vh);
   }
   .rp-wheels[data-count='1'] app-raffle-wheel {
-    max-width: min(100%, 78vh);
+    --rw-disc-size: 82vh;
+  }
+
+  @media (any-hover: hover) {
+    .rp-wheels[data-count] app-raffle-wheel {
+      --rw-disc-size: 69%;
+    }
   }
   .rp-wheels-count {
     margin-top: 4px;

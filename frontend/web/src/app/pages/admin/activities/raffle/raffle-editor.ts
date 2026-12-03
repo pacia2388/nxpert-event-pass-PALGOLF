@@ -21,7 +21,7 @@ import { ConfirmService } from '../../../../core/confirm.service';
 import { Activity, ActivityParticipant, RaffleDraw, RafflePrize } from '../../../../core/models';
 import { ActivityParticipantsComponent } from '../../../../shared/activity-participants/activity-participants';
 import { RaffleWheelComponent } from './raffle-wheel';
-import { buildSlices } from './wheel-math';
+import { buildSlices, sameWheelRoster } from './wheel-math';
 
 /**
  * One raffle: a single preview wheel of its list, prizes, people and past
@@ -56,7 +56,10 @@ export class RaffleEditorComponent {
   /** Asks the page to open the full-screen Play view for this raffle. */
   readonly playActivity = output<number>();
 
-  readonly slices = computed(() => buildSlices(this.participants()));
+  private readonly wheelRoster = computed(() => this.participants().filter((p) => p.entries > 0), {
+    equal: sameWheelRoster,
+  });
+  readonly slices = computed(() => buildSlices(this.wheelRoster()));
   private list = viewChild(ActivityParticipantsComponent);
 
   newPrize = '';

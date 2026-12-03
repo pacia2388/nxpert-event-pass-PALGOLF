@@ -1,37 +1,205 @@
-<div class="rw-frame">
+@let fixedLens = topLens();
+<div class="rw-frame rw-top-lens">
+  @if (fixedLens) {
+    <ng-container
+      *ngTemplateOutlet="lensFocus; context: { $implicit: fixedLens, concealed: !showFixedFocus() }"
+    />
+  }
+
+  <div class="rw-wheel" [class.rw-extended]="fixedLens">
+    <div class="rw-viewport">
+      <div class="rw-face" (pointermove)="showHover($event)" (pointerleave)="clearHover()">
+        <div
+          class="rw-rotor"
+          [class.rw-spinning]="spinning()"
+          [style.transform]="'rotate(' + displayedRotation() + 'deg)'"
+        >
+          <svg
+            viewBox="0 0 200 200"
+            class="rw-svg"
+            role="img"
+            [attr.aria-label]="'Raffle wheel with ' + slices().length + ' entries'"
+          >
+            <g [class.rw-dense]="dense()" [class.rw-unlabeled]="!showLabels()">
+              @for (p of paths(); track $index) {
+                <path [attr.d]="p.d" [attr.fill]="p.color" class="rw-slice">
+                  <title>{{ p.name }}</title>
+                </path>
+                @if (p.label) {
+                  <text
+                    [attr.transform]="p.labelTransform"
+                    [attr.text-anchor]="p.labelAnchor"
+                    dominant-baseline="middle"
+                    class="rw-label"
+                    [class.rw-small]="paths().length > 20"
+                  >
+                    {{ p.label }}
+                  </text>
+                }
+              } @empty {
+                <circle cx="100" cy="100" r="98" class="rw-empty" />
+              }
+            </g>
+            <circle cx="100" cy="100" r="13" class="rw-hub" />
+            @if (paths().length) {
+              <path
+                class="rw-hub-marker"
+                d="M100 89 L102.6 97.2 L108 100 L102.6 102.8 L100 107.5 L97.4 102.8 L92 100 L97.4 97.2 Z"
+                aria-hidden="true"
+              />
+            }
+          </svg>
+        </div>
+        @if (fixedLens) {
+          <ng-container
+            *ngTemplateOutlet="
+              lensArc;
+              context: {
+                $implicit: fixedLens,
+                angle: 0,
+                phase: topLensPhase(),
+                label: '12 o’clock magnifier',
+                fixed: true,
+              }
+            "
+          />
+        }
+        <span class="rw-pointer" aria-hidden="true"></span>
+        @if (hovered(); as hover) {
+          <span
+            class="rw-hover-marker"
+            [style.transform]="'rotate(' + hover.angle + 'deg)'"
+            aria-hidden="true"
+          ></span>
+        }
+      </div>
+    </div>
+  </div>
+</div>
+
+<div
+  #hoverPanel
+  class="rw-hover"
+  popover="manual"
+  aria-hidden="true"
+  [style.left.px]="hovered()?.x"
+  [style.top.px]="hovered()?.y"
+  [style.width.px]="hovered()?.diameter"
+  [style.height.px]="hovered()?.diameter"
+  [class.rw-hover-clipped]="(hovered()?.clipBottom ?? 0) > 0"
+  [style.--rw-hover-clip.px]="hovered()?.clipBottom"
+>
+  @if (hovered(); as hover) {
+    @if (hoverLens(); as lens) {
+      <ng-container
+        *ngTemplateOutlet="
+          lensArc;
+          context: {
+            $implicit: lens,
+            angle: hover.angle,
+            phase: hoverLensPhase(),
+            label: 'Hover magnifier',
+          }
+        "
+      />
+      <div class="rw-hover-info" [style.left.%]="hover.labelX" [style.top.%]="hover.labelY">
+        <ng-container
+          *ngTemplateOutlet="lensFocus; context: { $implicit: lens, label: 'Under the cursor' }"
+        />
+      </div>
+    }
+  }
+</div>
+
+<ng-template #lensFocus let-lens let-label="label" let-concealed="concealed">
+  <div class="rw-lens-focus" [class.rw-lens-focus-hidden]="concealed">
+    @if (label) {
+      <span class="rw-lens-label">{{ label }}</span>
+    }
+    <strong class="rw-lens-name" [attr.title]="lens.focusTitle">
+      <span class="rw-swatch" [style.background-color]="lens.focus.color" aria-hidden="true"></span>
+      {{ lens.focus.name }}
+    </strong>
+  </div>
+</ng-template>
+
+<ng-template
+  #lensArc
+  let-lens
+  let-angle="angle"
+  let-phase="phase"
+  let-label="label"
+  let-fixed="fixed"
+>
+  @let edge = fixed ? lens.edges.fixed : lens.edges.hover;
+  @let clip = lensClipId + (fixed ? '-fixed' : '-hover');
   <svg
     viewBox="0 0 200 200"
-    class="rw-svg"
-    role="img"
-    [attr.aria-label]="'Raffle wheel with ' + slices().length + ' entries'"
+    [style.--rw-lens-font]="lensFont"
+    class="rw-lens-wheel"
+    role="group"
+    [attr.aria-label]="label"
   >
-    <g
-      class="rw-disc"
-      [class.rw-dense]="dense()"
-      [style.transform]="'rotate(' + rotation() + 'deg)'"
-      [style.transition-duration.ms]="spinning() ? duration() : 0"
-      (transitionend)="stopped()"
-    >
-      @for (p of paths(); track $index) {
-        <path [attr.d]="p.d" [attr.fill]="p.color" class="rw-slice">
-          <title>{{ p.name }}</title>
-        </path>
-        @if (p.label) {
-          <text
-            [attr.transform]="p.labelTransform"
-            [attr.text-anchor]="p.labelAnchor"
-            dominant-baseline="middle"
-            class="rw-label"
-            [class.rw-small]="paths().length > 20"
-          >
-            {{ p.label }}
-          </text>
-        }
-      } @empty {
-        <circle cx="100" cy="100" r="98" class="rw-empty" />
+    <defs>
+      <clipPath [attr.id]="clip"><path [attr.d]="lens.frame" /></clipPath>
+    </defs>
+    <g [attr.transform]="'rotate(' + angle + ' 100 100)'">
+      <g [attr.clip-path]="'url(#' + clip + ')'">
+        <g class="rw-lens-motion" [attr.transform]="'rotate(' + phase + ' 100 100)'">
+          @for (slice of lens.wedges; track $index) {
+            <path
+              class="rw-lens-wedge"
+              [attr.d]="slice.path"
+              [attr.fill]="slice.color"
+              [attr.aria-hidden]="slice.buffer ? 'true' : null"
+            >
+              <title>{{ slice.name }}</title>
+            </path>
+          }
+          <path class="rw-lens-outline" [attr.d]="lens.focusPath" aria-hidden="true" />
+          @for (slice of lens.wedges; track $index) {
+            <text
+              class="rw-lens-wedge-name"
+              [attr.transform]="lensLabelTransform(slice, angle, phase)"
+              [attr.textLength]="slice.lensNameLength"
+              [attr.aria-hidden]="slice.buffer ? 'true' : null"
+              lengthAdjust="spacingAndGlyphs"
+              dominant-baseline="middle"
+              text-anchor="middle"
+            >
+              {{ slice.name }}
+            </text>
+          }
+        </g>
+      </g>
+      <path class="rw-lens-rim" [attr.d]="lens.frame" aria-hidden="true" />
+      <path class="rw-lens-side-underlay" [attr.d]="lens.sides" aria-hidden="true" />
+      <path class="rw-lens-side" [attr.d]="lens.sides" aria-hidden="true" />
+      <path
+        class="rw-lens-edge"
+        [class.rw-lens-edge-dashed]="!fixed"
+        [attr.d]="edge.path"
+        aria-hidden="true"
+      />
+      @for (end of edge.ends; track $index) {
+        <g [attr.transform]="'translate(' + end + ')'" aria-hidden="true">
+          @if (fixed) {
+            <circle class="rw-lens-edge-marker" r="1.8" />
+          } @else {
+            <path class="rw-lens-edge-marker" d="M0 -2.4 L2.4 0 L0 2.4 L-2.4 0 Z" />
+          }
+        </g>
+      }
+      @if (!fixed) {
+        <path
+          class="rw-lens-pointer rw-lens-pointer-hover"
+          d="M96 10 H104 L100 0 Z"
+          aria-hidden="true"
+        />
       }
     </g>
-    <circle cx="100" cy="100" r="13" class="rw-hub" />
+    @if (fixed) {
+      <path class="rw-lens-pointer" d="M95 -50 H105 L100 -42 Z" aria-hidden="true" />
+    }
   </svg>
-  <span class="rw-pointer" aria-hidden="true"></span>
-</div>
+</ng-template>

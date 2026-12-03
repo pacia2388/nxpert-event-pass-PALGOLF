@@ -1,29 +1,64 @@
 :host {
   display: block;
   width: 100%;
-  max-width: 340px;
+  max-width: 380px;
 }
 
 .rw-frame {
+  --rw-lens-accent: #ffd25e;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  color: #fff;
+}
+
+.rw-wheel {
+  width: min(100%, var(--rw-disc-size, 100%));
+  container-type: inline-size;
+}
+
+.rw-viewport {
+  max-height: var(--rw-viewport-height, none);
+  overflow-y: var(--rw-viewport-overflow, visible);
+}
+
+.rw-extended .rw-viewport::before {
+  content: '';
+  display: block;
+  // Leave room for the pointer above the lens.
+  aspect-ratio: 200 / 52;
+}
+
+@media (any-hover: hover) {
+  .rw-extended::after {
+    content: '';
+    display: var(--rw-hover-spacer, block);
+    aspect-ratio: 200 / 46;
+  }
+}
+
+.rw-face {
   position: relative;
-  padding-top: 14px; // room for the pointer
+  width: 100%;
+}
+
+.rw-rotor {
+  border-radius: 50%;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 18%);
+
+  &.rw-spinning {
+    will-change: transform;
+  }
 }
 
 .rw-svg {
   display: block;
   width: 100%;
   height: auto;
-  filter: drop-shadow(0 3px 8px rgb(0 0 0 / 18%));
-}
-
-.rw-disc {
-  transform-origin: 100px 100px;
-  transform-box: view-box;
-  transition-property: transform;
-  transition-timing-function: cubic-bezier(0.12, 0.6, 0.12, 1);
 }
 
 .rw-slice {
+  pointer-events: none;
   stroke: #fff;
   stroke-width: 0.6px;
 }
@@ -54,27 +89,205 @@
   }
 }
 
+.rw-unlabeled .rw-slice {
+  stroke: none;
+}
+
 .rw-empty {
   fill: var(--mat-sys-surface-container, #eee);
   stroke: var(--mat-sys-outline-variant, #ccc);
 }
 
 .rw-hub {
-  fill: #fff;
+  fill: #14243d;
   stroke: var(--pg-blue);
   stroke-width: 3;
 }
 
-// Fixed pointer at the top; the slice under it wins.
+.rw-hub-marker {
+  fill: var(--rw-lens-accent);
+}
+
 .rw-pointer {
   position: absolute;
   top: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: 0;
-  height: 0;
-  border-left: 12px solid transparent;
-  border-right: 12px solid transparent;
-  border-top: 26px solid var(--pg-red);
-  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 30%));
+  border-inline: 10px solid transparent;
+  border-top: 15px solid #ffd25e;
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 40%));
+  pointer-events: none;
+}
+
+.rw-hover-marker {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 1%;
+    left: 50%;
+    width: 8px;
+    height: 8px;
+    transform: translateX(-50%);
+    border: 2px solid #16243d;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0 0 1px #fff;
+  }
+}
+
+.rw-lens-focus {
+  display: flex;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px 8px;
+  margin-inline: auto;
+  padding: 4px 12px;
+  border: 1px solid var(--rw-lens-accent);
+  border-radius: 20px;
+  background: #14243d;
+  text-align: center;
+}
+
+.rw-lens-focus-hidden {
+  visibility: hidden;
+}
+
+.rw-lens-label {
+  color: var(--rw-lens-accent);
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.rw-lens-name {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.rw-lens-wheel {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.rw-lens-wedge {
+  stroke: #101d35;
+  stroke-width: 0.3px;
+}
+
+.rw-lens-outline {
+  fill: none;
+  stroke: #fff1b6;
+  stroke-width: 0.55px;
+  pointer-events: none;
+}
+
+.rw-lens-rim {
+  fill: none;
+  stroke: var(--rw-lens-accent);
+  stroke-width: 0.6px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.rw-lens-side,
+.rw-lens-side-underlay {
+  fill: none;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.rw-lens-side {
+  stroke: var(--rw-lens-accent);
+  stroke-width: 3px;
+}
+
+.rw-lens-side-underlay {
+  stroke: #101d35;
+  stroke-width: 5px;
+}
+
+.rw-lens-edge {
+  fill: none;
+  stroke: var(--rw-lens-accent);
+  stroke-width: 0.85px;
+  stroke-linecap: round;
+  pointer-events: none;
+
+  &.rw-lens-edge-dashed {
+    stroke-dasharray: 2.5 1.8;
+  }
+}
+
+.rw-lens-edge-marker {
+  fill: var(--rw-lens-accent);
+  stroke: #101d35;
+  stroke-width: 0.5px;
+  pointer-events: none;
+}
+
+.rw-lens-pointer {
+  fill: var(--rw-lens-accent);
+  stroke: #101d35;
+  stroke-width: 0.5px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.rw-lens-wedge-name {
+  fill: #fff;
+  stroke: #101d35;
+  stroke-width: 0.3px;
+  paint-order: stroke;
+  font: var(--rw-lens-font);
+  pointer-events: none;
+}
+
+.rw-swatch {
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-inline-end: 0.15em;
+  border: 1px solid rgb(255 255 255 / 55%);
+  border-radius: 50%;
+}
+
+.rw-hover {
+  --rw-lens-accent: #9edbff;
+  position: fixed;
+  inset: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  pointer-events: none;
+}
+
+.rw-hover-clipped {
+  clip-path: inset(-100vmax -100vmax var(--rw-hover-clip) -100vmax);
+}
+
+.rw-hover-info {
+  position: absolute;
+  width: max-content;
+  max-width: 86%;
+  transform: translate(-50%, -50%);
 }

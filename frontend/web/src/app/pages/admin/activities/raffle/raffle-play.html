@@ -18,7 +18,13 @@
   @if (activity(); as a) {
     <div class="rp-body">
       <section class="rp-stage">
-        <div class="rp-wheels" [attr.data-count]="a.wheelCount">
+        <div
+          #wheelLayout
+          class="rp-wheels"
+          [class.rp-wrapped]="wheelRows() > 1"
+          [style.--rp-wheel-rows]="wheelRows()"
+          [attr.data-count]="a.wheelCount"
+        >
           @for (i of wheelIndexes(); track i) {
             <app-raffle-wheel [slices]="slices()" />
           }
