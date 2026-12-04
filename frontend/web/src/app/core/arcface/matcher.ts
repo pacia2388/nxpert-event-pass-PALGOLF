@@ -8,7 +8,13 @@ export interface Candidate {
 /** Unit length (the engine's `l2_normalize`). */
 export function l2Normalize(v: ArrayLike<number>): Float32Array {
   let sum = 0;
-  for (let i = 0; i < v.length; i++) sum += v[i] * v[i];
+  // ArrayLike values support indexing even when they are not iterable.
+  let index = 0;
+  while (index < v.length) {
+    const value = v[index];
+    sum += value * value;
+    index++;
+  }
   const norm = Math.max(Math.sqrt(sum), 1e-12);
   return Float32Array.from(v, (x) => x / norm);
 }

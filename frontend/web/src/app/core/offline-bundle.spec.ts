@@ -345,17 +345,21 @@ describe('offline bundle transfer and check-in', () => {
 
   it('downloads weights through the app API using the session and keeps public files separate', async () => {
     await storeRuntime(runtimeBytes);
-    const fetchModel = vi.fn(async (input: string | URL, options?: RequestInit) => {
-      const url = new URL(input, location.origin);
-      if (url.pathname === '/api/face-models') {
-        return Response.json({
-          embedding_model: model,
-          files: modelFiles.slice(0, 2).map((entry) => ({ ...entry, size: 7, sha256: 'version' })),
-        });
-      }
-      expect(url.pathname).not.toContain('/api/v1/models');
-      return new Response('weights');
-    });
+    const fetchModel = vi.fn<(input: string | URL, options?: RequestInit) => Promise<Response>>(
+      async (input) => {
+        const url = new URL(input, location.origin);
+        if (url.pathname === '/api/face-models') {
+          return Response.json({
+            embedding_model: model,
+            files: modelFiles
+              .slice(0, 2)
+              .map((entry) => ({ ...entry, size: 7, sha256: 'version' })),
+          });
+        }
+        expect(url.pathname).not.toContain('/api/v1/models');
+        return new Response('weights');
+      },
+    );
     vi.stubGlobal('fetch', fetchModel);
 
     expect((await faces.downloadModels(vi.fn())).model).toBe(model);
