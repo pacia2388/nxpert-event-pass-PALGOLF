@@ -1,13 +1,13 @@
 import { ElementRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
-import { NEVER, of } from 'rxjs';
+import { NEVER, Subject, of } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { CheckInFaceMatcher } from '../../core/checkin-face-matcher.service';
 import { FaceDataNotices } from '../../core/face-data-notices';
 import { FaceService } from '../../core/face.service';
 import { EngineCheckIn, FaceEngineService } from '../../core/face-engine.service';
-import { OfflineBundle } from '../../core/models';
+import { AttendeeDto, AttendeesChangedNotice, OfflineBundle } from '../../core/models';
 import { OfflineService } from '../../core/offline.service';
 import { RealtimeService } from '../../core/realtime.service';
 import { TvBannerService } from '../../core/tv-banner.service';
@@ -19,15 +19,19 @@ describe('Face TV check-in', () => {
   const hasFace = vi.fn();
   const faceUsable = signal(true);
   const checkIn = vi.fn();
+  const attendance = vi.fn();
   const localCheckIn = vi.fn();
   const preferBundle = signal(false);
   const localOnly = signal(true);
   let tv: FaceTvComponent;
+  let attendeesChanged: Subject<AttendeesChangedNotice>;
   beforeEach(() => {
     recognizeOnDevice.mockReset();
     hasFace.mockReset();
     faceUsable.set(true);
     checkIn.mockReset().mockReturnValue(of({ status: 'valid' }));
+    attendance.mockReset().mockReturnValue(of([]));
+    attendeesChanged = new Subject<AttendeesChangedNotice>();
     localCheckIn.mockReset().mockResolvedValue({ status: 'valid' });
     preferBundle.set(false);
     localOnly.set(true);
@@ -35,7 +39,7 @@ describe('Face TV check-in', () => {
       providers: [
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => '1' } } } },
         { provide: Router, useValue: {} },
-        { provide: ApiService, useValue: { checkIn } },
+        { provide: ApiService, useValue: { checkIn, attendance } },
         { provide: FaceEngineService, useValue: {} },
         {
           provide: OfflineService,
@@ -54,7 +58,7 @@ describe('Face TV check-in', () => {
           provide: RealtimeService,
           useValue: {
             connected: () => false,
-            attendeesChanged$: NEVER,
+            attendeesChanged$: attendeesChanged,
             verifyOnlyChanged$: NEVER,
             faceGalleryChanged$: NEVER,
           },
@@ -216,7 +220,7 @@ describe('Face TV check-in', () => {
       checkInImageFile: 'award.png',
       showOverlay: false,
     } as const;
-    tv['bundle'] = { checkInImages: { 'award.png': image } } as unknown as OfflineBundle;
+    tv['bundle'].set({ checkInImages: { 'award.png': image } } as unknown as OfflineBundle);
     const decode = vi
       .spyOn(tv as unknown as { prepareSlide(source: string): Promise<boolean> }, 'prepareSlide')
       .mockResolvedValue(true);
@@ -225,6 +229,120 @@ describe('Face TV check-in', () => {
     expect(await tv['resolveCheckInImage']({ ...result, status: 'invalid' })).toBeUndefined();
     decode.mockResolvedValue(false);
     expect(await tv['resolveCheckInImage'](result)).toBeUndefined();
+  });
+
+  it('opens attendance for artwork and highlights the checked-in registration by token for three seconds', () => {
+    vi.useFakeTimers();
+    try {
+      tv.sideOpen.set(false);
+      tv.displaySeconds.set(8);
+      tv['liveAttendees'].set(
+        ['first', 'second'].map((token) => ({
+          id: token,
+          token,
+          fullName: 'Same Name',
+          sessionTitle: null,
+          checkedInAt: null,
+          confirmed: true,
+        })),
+      );
+      tv.current.set({
+        sequence: 1,
+        name: 'Same Name',
+        photo: '',
+        checkInImage: 'data:image/png;base64,award',
+        result: {
+          ...tv['errorResult']('Same Name', ''),
+          status: 'valid',
+          checkedInAt: '2026-12-05T01:00:00Z',
+          registrationToken: 'second',
+        },
+      });
+      tv['startDisplayTimer']();
+
+      expect(tv.attendanceVisible()).toBe(true);
+      expect(tv.attendeeRows().map(({ id, highlighted }) => [id, highlighted])).toEqual([
+        ['second', true],
+        ['first', false],
+      ]);
+      expect(tv.checkedInCount()).toBe(1);
+      vi.advanceTimersByTime(2999);
+      expect(tv.activeArtwork()).toBeTruthy();
+      vi.advanceTimersByTime(1);
+      expect(tv.activeArtwork()).toBeNull();
+      expect(tv.attendanceVisible()).toBe(false);
+      expect(tv.attendeeRows().some((row) => row.highlighted)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps artwork-only mode and uses the regular spotlight if the artwork is missing', () => {
+    const result = {
+      ...tv['errorResult']('Guest', ''),
+      status: 'valid',
+      registrationToken: 'guest-pass',
+      showOverlay: false,
+    } as const;
+    const theme = 'data:image/png;base64,theme';
+    tv['defaultCheckInImage'].set(theme);
+    tv.current.set({
+      sequence: 1,
+      name: 'Guest',
+      photo: '',
+      checkInImage: 'data:image/png;base64,award',
+      result,
+    });
+    expect(tv.artworkOnly()).toBe(true);
+    expect(tv.attendanceVisible()).toBe(false);
+
+    tv.current.update((item) => ({ ...item!, checkInImage: undefined }));
+    expect(tv.artworkOnly()).toBe(false);
+    expect(tv.spotlightBackground()).toBe(theme);
+    expect(tv.spotlight()?.badge).toBe('✓ Checked in');
+    expect(tv.attendanceVisible()).toBe(true);
+    expect(tv.attendanceOverlay()).toBeNull();
+
+    tv.sideOpen.set(false);
+    tv.current.update((item) => ({ ...item!, result: { ...result, showOverlay: true } }));
+    expect(tv.activeArtwork()).toBeNull();
+    expect(tv.attendanceVisible()).toBe(true);
+    expect(tv.attendeeRows()[0]).toMatchObject({ name: 'Guest', highlighted: true });
+  });
+
+  it('uses the pushed check-in timestamp to distinguish attendees with the same name', () => {
+    vi.useFakeTimers();
+    try {
+      const checkedInAt = '2026-12-05T01:00:00Z';
+      const attendee = (registrationId: number, at: string | null): AttendeeDto =>
+        ({
+          registrationId,
+          fullName: 'Same Name',
+          sessionTitle: null,
+          checkedInAt: at,
+          confirmedAt: checkedInAt,
+        }) as AttendeeDto;
+      const loading = new Subject<AttendeeDto[]>();
+      attendance.mockReturnValue(loading);
+      tv.loadAttendees();
+      tv.current.set({
+        sequence: 1,
+        name: 'Same Name',
+        photo: '',
+        result: { ...tv['errorResult']('Same Name', ''), status: 'valid', checkedInAt },
+      });
+
+      attendeesChanged.next({ eventId: 1, attendees: [attendee(2, checkedInAt)], removedIds: [] });
+      expect(tv.attendeeRows()[0]).toMatchObject({ id: 2, highlighted: true });
+      loading.next([attendee(1, null), attendee(2, null)]);
+      expect(tv.attendeeRows().map(({ id, highlighted }) => [id, highlighted])).toEqual([
+        [2, true],
+        [1, false],
+      ]);
+      expect(tv.checkedInCount()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the result colour available when the event has no check-in background', () => {
@@ -370,17 +488,17 @@ describe('Face TV check-in', () => {
     localOnly.set(false);
     preferBundle.set(true);
     const saved = { registrations: [] } as unknown as OfflineBundle;
-    tv['bundle'] = saved;
+    tv['bundle'].set(saved);
     expect(tv.faceMatcher()).toBe('device');
     await tv['record'](scan('offline-pass'));
     expect(localCheckIn).toHaveBeenCalledWith(1, 'offline-pass', expect.anything());
     expect(checkIn).not.toHaveBeenCalled();
 
-    tv['bundle'] = null;
+    tv['bundle'].set(null);
     await tv['record'](scan('no-bundle-pass'));
     expect(checkIn).toHaveBeenCalledWith('no-bundle-pass', { eventId: 1 });
 
-    tv['bundle'] = saved;
+    tv['bundle'].set(saved);
     preferBundle.set(false);
     expect(tv.faceMatcher()).toBe('server');
     await tv['record'](scan('fast-pass'));
@@ -394,7 +512,7 @@ describe('Face TV check-in', () => {
       vi.useFakeTimers();
       try {
         preferBundle.set(true);
-        tv['bundle'] = { registrations: [] } as unknown as OfflineBundle;
+        tv['bundle'].set({ registrations: [] } as unknown as OfflineBundle);
         vi.spyOn(
           tv as unknown as { loadAttendees(): Promise<void> },
           'loadAttendees',

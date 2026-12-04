@@ -19,7 +19,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { debounceTime, filter, firstValueFrom, timeout } from 'rxjs';
+import { debounceTime, filter, firstValueFrom, tap, timeout } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { CAMERA_FAILURE_MESSAGES, CameraFailure, cameraFailure } from '../../core/camera-failure';
 import {
@@ -204,6 +204,7 @@ function isNotRegistered(track: EngineTrack, frameWidth: number): boolean {
 type TvResult = Omit<CheckInResult, 'status'> & {
   status: CheckInResult['status'] | 'notregistered';
   queued?: boolean; // recorded from the saved bundle; syncs to the server later
+  registrationToken?: string;
 };
 
 // One person on the TV. Someone recognized is shown as soon as the engine reports them; result is
@@ -215,6 +216,16 @@ interface TvItem {
   photo: string;
   result: TvResult | null;
   checkInImage?: string;
+}
+
+interface TvAttendee {
+  id: number | string;
+  token?: string;
+  fullName: string;
+  senateNo?: string | null;
+  sessionTitle: string | null;
+  checkedInAt: string | null;
+  confirmed: boolean;
 }
 
 /**
@@ -280,6 +291,18 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   readonly activeArtwork = computed(() =>
     this.cameraOn() ? (this.current()?.checkInImage ?? null) : null,
   );
+  readonly artworkOnly = computed(
+    () => !!this.activeArtwork() && this.current()?.result?.showOverlay === false,
+  );
+  readonly attendanceOverlay = computed(() => {
+    const result = this.current()?.result;
+    if (!this.cameraOn() || !result || result.showOverlay === false) return null;
+    const { status } = result;
+    return status === 'valid' || status === 'already' || status === 'verified' ? result : null;
+  });
+  readonly attendanceVisible = computed(
+    () => !this.artworkOnly() && (!!this.attendanceOverlay() || this.sideOpen()),
+  );
   readonly shown = computed(() => (this.current() ? [this.current()!] : []));
   readonly waiting = signal<TvItem[]>([]);
   readonly queuePreview = computed(() => this.waiting().slice(0, QUEUE_SLOTS));
@@ -296,7 +319,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     !this.faceUsable() || this.deviceFailed() ? 'off' : this.localMode() ? 'device' : 'server',
   );
   private readonly deviceFailed = signal(false);
-  private bundle: OfflineBundle | null = null;
+  private readonly bundle = signal<OfflineBundle | null>(null);
   private confirmer = new MatchConfirmer(STEADY_FRAMES);
   private localRecent = new Map<string, number>();
   private unknownStreak = 0;
@@ -320,6 +343,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   );
   readonly queueOverflow = computed(() => Math.max(0, this.waiting().length - QUEUE_SLOTS));
   readonly displaySeconds = signal(3);
+  readonly artworkDisplaySeconds = 3;
 
   // What the camera checks people in with: QR passes, faces, or both (auto).
   readonly scanMode = signal<EngineScanMode>(loadScanMode());
@@ -446,26 +470,77 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   });
   readonly standbyVisible = computed(() => !this.cameraOn() || this.bannerOnly());
 
-  // Right-side list: every registration of the event, latest check-in first, then the rest by name.
-  readonly attendees = signal<AttendeeDto[]>([]);
-  readonly checkedInCount = computed(() => this.attendees().filter((a) => a.checkedInAt).length);
-  readonly attendeeRows = computed(() =>
-    [...this.attendees()]
-      .sort((a, b) => {
-        if (a.checkedInAt && b.checkedInAt) return b.checkedInAt.localeCompare(a.checkedInAt);
-        if (a.checkedInAt || b.checkedInAt) return a.checkedInAt ? -1 : 1;
-        return a.fullName.localeCompare(b.fullName);
-      })
-      .map((a) => ({
-        id: a.registrationId,
+  private readonly liveAttendees = signal<TvAttendee[] | null>(null);
+  private attendanceRefreshChanges: Map<number, TvAttendee | null> | null = null;
+  private readonly cachedAttendees = computed(() => {
+    const bundle = this.bundle();
+    if (!bundle) return [];
+    const members = new Map(bundle.members.map((member) => [member.userId, member]));
+    const sessions = new Map(bundle.sessions.map((session) => [session.id, session.title]));
+    return bundle.registrations.map((reg): TvAttendee => {
+      const member = reg.userId == null ? undefined : members.get(reg.userId);
+      return {
+        id: reg.token,
+        token: reg.token.toLowerCase(),
+        fullName: member?.fullName ?? reg.guestName ?? 'Guest',
+        senateNo: member?.senateNo,
+        sessionTitle: reg.sessionId == null ? null : (sessions.get(reg.sessionId) ?? null),
+        checkedInAt: reg.checkedInAt,
+        confirmed: reg.confirmed,
+      };
+    });
+  });
+  private readonly attendeesForDisplay = computed(() => {
+    const live = this.liveAttendees();
+    const rows = [
+      ...(this.bundle() && this.offline.preferBundle()
+        ? this.cachedAttendees()
+        : (live ?? this.cachedAttendees())),
+    ];
+    const result = this.attendanceOverlay();
+    const active = result ? this.findAttendee(rows, result) : undefined;
+    if (active) rows.splice(rows.indexOf(active), 1);
+    rows.sort((a, b) => {
+      if (a.checkedInAt && b.checkedInAt) return b.checkedInAt.localeCompare(a.checkedInAt);
+      if (a.checkedInAt || b.checkedInAt) return a.checkedInAt ? -1 : 1;
+      return a.fullName.localeCompare(b.fullName);
+    });
+    const highlighted =
+      result && (active || result.registrationToken || !rows.length)
+        ? {
+            id: active?.id ?? result.registrationToken ?? 'current-check-in',
+            fullName: active?.fullName ?? result.fullName ?? this.current()?.name ?? 'Guest',
+            sessionTitle: active?.sessionTitle ?? result.sessionTitle,
+            checkedInAt: result.checkedInAt ?? active?.checkedInAt ?? null,
+            confirmed: true,
+          }
+        : null;
+    return { rows: highlighted ? [highlighted, ...rows] : rows, highlighted };
+  });
+
+  // Put the current registration first, followed by the latest check-ins and then by name.
+  readonly attendeeRows = computed(() => {
+    const result = this.attendanceOverlay();
+    const { rows, highlighted: active } = this.attendeesForDisplay();
+    return rows.map((a) => {
+      const highlighted = a === active;
+      return {
+        id: a.id,
         name: a.fullName,
         detail: a.sessionTitle,
-        ...(a.checkedInAt
-          ? { tone: 'good', label: `✓ ${this.formatTime(new Date(a.checkedInAt))}` }
-          : a.confirmedAt
-            ? { tone: 'muted', label: 'Not yet' }
-            : { tone: 'warn', label: 'Pending' }),
-      })),
+        highlighted,
+        ...(highlighted && result?.status === 'verified'
+          ? { tone: 'muted', label: 'Verified' }
+          : a.checkedInAt
+            ? { tone: 'good', label: `✓ ${this.formatTime(new Date(a.checkedInAt))}` }
+            : a.confirmed
+              ? { tone: 'muted', label: 'Not yet' }
+              : { tone: 'warn', label: 'Pending' }),
+      };
+    });
+  });
+  readonly checkedInCount = computed(
+    () => this.attendeesForDisplay().rows.filter((a) => a.checkedInAt).length,
   );
 
   private readonly defaultCheckInImage = signal<string | null>(null);
@@ -680,6 +755,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     this.realtime.attendeesChanged$
       .pipe(
         filter((n) => n.eventId === this.eventId),
+        tap((n) => this.applyAttendeeChanges(n.attendees, n.removedIds)),
         debounceTime(GALLERY_CHANGE_DEBOUNCE_MS),
         takeUntilDestroyed(),
       )
@@ -731,7 +807,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   private async loadBundle(): Promise<void> {
     this.applyBundle(await this.offline.getBundle(this.eventId).catch(() => null));
     await this.refreshBundle();
-    if (!this.bundle) this.loadEvent();
+    if (!this.bundle()) this.loadEvent();
     // No face engine model on this PC yet, or an older one: download it (cancellable).
     if (await this.modelDownload.run()) await this.refreshBundle();
   }
@@ -746,7 +822,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   }
 
   private applyBundle(b: OfflineBundle | null): void {
-    this.bundle = b;
+    this.bundle.set(b);
     this.bundleAt.set(b?.generatedAt ?? null);
     if (!b) return;
     this.eventTitle.set(b.event.title);
@@ -1260,7 +1336,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
 
   private async loadDefaultCheckInImage(file: string): Promise<void> {
     const image = await this.offline.presentationImage(file).catch(() => null);
-    if (!this.destroyed && !this.bundle) this.defaultCheckInImage.set(image);
+    if (!this.destroyed && !this.bundle()) this.defaultCheckInImage.set(image);
   }
 
   private loadEvent(): void {
@@ -1275,7 +1351,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
         try {
           for (const file of e.presentationFiles ?? [])
             images.push(await this.offline.presentationImage(file));
-          if (!this.destroyed && !this.bundle) this.presentationImages.set(images);
+          if (!this.destroyed && !this.bundle()) this.presentationImages.set(images);
         } catch {
           // Keep the event banner visible if the presentation files cannot be loaded.
         }
@@ -1285,9 +1361,65 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   }
 
   loadAttendees(): void {
-    this.api
-      .attendance(this.eventId)
-      .subscribe({ next: (list) => this.attendees.set(list), error: () => {} });
+    // Keep pushes that arrive while this snapshot is in flight.
+    const changes = new Map<number, TvAttendee | null>();
+    this.attendanceRefreshChanges = changes;
+    this.api.attendance(this.eventId).subscribe({
+      next: (list) => {
+        if (this.attendanceRefreshChanges !== changes) return;
+        this.liveAttendees.set(this.mergeAttendees(list.map(this.toTvAttendee), changes));
+        this.attendanceRefreshChanges = null;
+      },
+      error: () => {
+        if (this.attendanceRefreshChanges === changes) this.attendanceRefreshChanges = null;
+      },
+    });
+  }
+
+  private toTvAttendee(a: AttendeeDto): TvAttendee {
+    return {
+      id: a.registrationId,
+      token: a.token?.toLowerCase(),
+      fullName: a.fullName,
+      senateNo: a.senateNo,
+      sessionTitle: a.sessionTitle,
+      checkedInAt: a.checkedInAt,
+      confirmed: !!a.confirmedAt,
+    };
+  }
+
+  private applyAttendeeChanges(attendees: AttendeeDto[], removedIds: number[]): void {
+    const changes = new Map<number, TvAttendee | null>();
+    for (const a of attendees) changes.set(a.registrationId, this.toTvAttendee(a));
+    for (const id of removedIds) changes.set(id, null);
+    for (const [id, row] of changes) this.attendanceRefreshChanges?.set(id, row);
+    this.liveAttendees.update((list) => this.mergeAttendees(list ?? [], changes));
+  }
+
+  private mergeAttendees(
+    rows: TvAttendee[],
+    changes: Map<number, TvAttendee | null>,
+  ): TvAttendee[] {
+    const merged = new Map(rows.map((row) => [row.id, row]));
+    for (const [id, row] of changes) {
+      if (row) merged.set(id, row);
+      else merged.delete(id);
+    }
+    return [...merged.values()];
+  }
+
+  private findAttendee(rows: TvAttendee[], result: TvResult): TvAttendee | undefined {
+    if (result.registrationToken) return rows.find((row) => row.token === result.registrationToken);
+    const matches = rows.filter(
+      (row) =>
+        row.fullName === result.fullName &&
+        row.sessionTitle === result.sessionTitle &&
+        (!result.senateNo || row.senateNo === result.senateNo),
+    );
+    if (matches.length === 1) return matches[0];
+    if (!result.checkedInAt) return undefined;
+    const checkedIn = matches.filter((row) => row.checkedInAt === result.checkedInAt);
+    return checkedIn.length === 1 ? checkedIn[0] : undefined;
   }
 
   @HostListener('document:keydown', ['$event'])
@@ -1617,13 +1749,14 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     let result: TvResult;
     // Offline or slow with a bundle saved: record it here and queue it (no double queueing: the
     // bundle already marks someone checked in here).
-    const local = !!this.bundle && this.offline.preferBundle();
+    const local = !!this.bundle() && this.offline.preferBundle();
     try {
       if (local) throw new Error('use the bundle');
       const started = performance.now();
-      result = await firstValueFrom(
+      const reply = await firstValueFrom(
         this.checkInRequest(person.person_id).pipe(timeout(CHECK_IN_TIMEOUT_MS)),
       );
+      result = { ...reply, registrationToken: this.registrationToken(person.person_id, reply) };
       this.offline.recordResponseTime(performance.now() - started);
     } catch {
       result =
@@ -1658,7 +1791,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     const status = result.status;
     if (!file || (status !== 'valid' && status !== 'already' && status !== 'verified')) return;
 
-    let image = this.bundle?.checkInImages?.[file];
+    let image = this.bundle()?.checkInImages?.[file];
     if (!image && !this.offline.preferBundle()) {
       image = await this.offline
         .presentationImage(file, CHECK_IN_ARTWORK_TIMEOUT_MS)
@@ -1669,17 +1802,23 @@ export class FaceTvComponent implements OnInit, OnDestroy {
 
   // The check-in from the saved bundle, queued for sync; null when nothing is saved.
   private async localCheckIn(personId: string): Promise<TvResult | null> {
-    if (!this.bundle) return null;
+    const bundle = this.bundle();
+    if (!bundle) return null;
     let token = personId.slice(1);
     if (personId.startsWith('u')) {
-      const found = this.offline.resolveFaceToken(this.bundle, Number(token));
+      const found = this.offline.resolveFaceToken(bundle, Number(token));
       if (!found) return null;
       token = found;
     }
     try {
       const r = await this.offline.localCheckIn(this.eventId, token, { verify: this.verifyOnly() });
-      this.bundle = (await this.offline.getBundle(this.eventId)) ?? this.bundle;
-      return { ...r, queued: r.status === 'valid' };
+      const updated = await this.offline.getBundle(this.eventId);
+      if (updated) this.bundle.set(updated);
+      return {
+        ...r,
+        queued: r.status === 'valid',
+        registrationToken: this.passToken(token),
+      };
     } catch {
       return null;
     }
@@ -1690,6 +1829,24 @@ export class FaceTvComponent implements OnInit, OnDestroy {
       return this.api.checkInUser(this.eventId, Number(personId.slice(1)));
     // "g{token}": a guest registration's face; "q{token}": a QR pass the camera read.
     return this.api.checkIn(personId.slice(1), { eventId: this.eventId });
+  }
+
+  private passToken(token: string): string {
+    return token.trim().replace(/^REG:/i, '').toLowerCase();
+  }
+
+  private registrationToken(personId: string, result: TvResult): string | undefined {
+    if (!personId.startsWith('u')) return this.passToken(personId.slice(1));
+    const bundle = this.bundle();
+    if (!bundle) return undefined;
+    const userId = Number(personId.slice(1));
+    const sessions = new Map(bundle.sessions.map((session) => [session.id, session.title]));
+    const matches = bundle.registrations.filter(
+      (reg) =>
+        reg.userId === userId &&
+        (reg.sessionId == null ? null : sessions.get(reg.sessionId)) === result.sessionTitle,
+    );
+    return matches.length === 1 ? this.passToken(matches[0].token) : undefined;
   }
 
   private showNext(): void {
@@ -1703,11 +1860,15 @@ export class FaceTvComponent implements OnInit, OnDestroy {
 
   // Runs from the backend's answer, so everyone's status gets its full time on screen.
   private startDisplayTimer(): void {
+    const seconds =
+      this.activeArtwork() && !this.artworkOnly()
+        ? this.artworkDisplaySeconds
+        : this.displaySeconds();
     this.showTimer = setTimeout(() => {
       this.showTimer = null;
       this.current.set(null);
       this.showNext();
-    }, this.displaySeconds() * 1000);
+    }, seconds * 1000);
   }
 
   private errorResult(name: string, message: string): CheckInResult {

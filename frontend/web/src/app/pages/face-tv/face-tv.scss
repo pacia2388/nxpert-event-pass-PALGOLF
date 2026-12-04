@@ -158,7 +158,7 @@
 .participant-artwork {
   position: absolute;
   inset: 0;
-  z-index: 6;
+  z-index: 2;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   background: var(--surface-0);
@@ -168,10 +168,20 @@
 .participant-artwork.artwork-only {
   grid-template-rows: minmax(0, 1fr);
 }
-.participant-artwork img {
+.artwork-frame {
+  container-type: size;
+  display: grid;
+  place-content: center;
+}
+.artwork-image img {
   display: block;
-  width: 100%;
-  height: 100%;
+  max-width: 100cqw;
+  max-height: calc(100cqh - 6px);
+}
+.artwork-only .artwork-image img {
+  width: 100cqw;
+  height: 100cqh;
+  max-height: none;
   object-fit: contain;
 }
 .artwork-details {
@@ -192,6 +202,16 @@
 }
 .artwork-details h1 {
   font-weight: 700;
+}
+.artwork-status {
+  border-radius: 999px;
+  padding: 0.15em 0.65em;
+  color: var(--text-primary);
+  background: var(--surface-2);
+}
+.artwork-status.tone-good {
+  background: #187343;
+  color: #fff;
 }
 
 .spotlight.has-background {
@@ -323,6 +343,11 @@
   background: #fff;
   transform-origin: left;
   animation: drain linear forwards;
+}
+.progress.artwork-progress {
+  width: 100%;
+  margin: 0;
+  border-radius: 0;
 }
 
 .camera-preview {
@@ -741,6 +766,15 @@
     border-bottom: 0;
   }
 }
+.attendee.attendee-highlighted {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-radius: 6px;
+  box-shadow: inset 3px 0 #84e8ad;
+  background-color: #30734e;
+  animation: attendee-blink 750ms step-end infinite;
+}
 .attendee-text {
   flex: 1;
   min-width: 0;
@@ -880,6 +914,12 @@
     transform: scaleX(0);
   }
 }
+@keyframes attendee-blink {
+  50%,
+  100% {
+    background-color: #172a21;
+  }
+}
 
 @media (max-width: 900px) {
   .layout {
@@ -911,7 +951,8 @@
   .spotlight,
   .queue-tray,
   .queue-item,
-  .attendee {
+  .attendee,
+  .attendee.attendee-highlighted {
     animation: none;
   }
   .camera-face {
