@@ -116,7 +116,7 @@ public record KitClaimedNotice(
 public record OfflineEventDto(
     int Id, string Title, string PublicSlug, string? WelcomeMessage, DateTime StartsAt,
     DateTime EndsAt, string Venue, string Status, bool IsPublicLinkEnabled, string? BannerImage,
-    bool VerifyOnly = false, string? TvBannerTransition = null);
+    bool VerifyOnly = false, string? TvBannerTransition = null, string? DefaultCheckInImageFile = null);
 public record OfflineSessionDto(
     int Id, string Title, DateTime StartsAt, DateTime EndsAt, string? Venue, int? Capacity);
 // Photos: inline data URLs only when the bundle is asked for with photos (first download, file
@@ -127,7 +127,8 @@ public record OfflineMemberDto(
 // DisplayPicture / PhotoVersion: a guest's own display photo; a member's is on OfflineMemberDto.
 public record OfflineRegDto(
     string Token, int? UserId, string? GuestName, int? SessionId, bool Confirmed, DateTime? CheckedInAt,
-    string? DisplayPicture = null, string? PhotoVersion = null);
+    string? DisplayPicture = null, string? PhotoVersion = null,
+    string? CheckInImageFile = null, bool ShowOverlay = true);
 // ArcFace face data, from the saved FaceEmbedding. PersonId: "u{userId}" or "g{token}".
 public record OfflineFacePersonDto(string PersonId, string Name, List<float[]> Templates);
 // See FaceTemplates.ToOffline: People / NotReady are the changed ones, Current is everyone with a face.
@@ -214,7 +215,8 @@ public record EventUpsertRequest(
     bool NotifyOnKitClaim = false, List<MealUpsertRequest>? Meals = null,
     string? Format = null, string? MeetingUrl = null, string? Category = null,
     // Send every confirmed registrant a one-time feedback link after the event ends.
-    bool FeedbackForm = false, List<string>? PresentationFiles = null, string? TvBannerTransition = null);
+    bool FeedbackForm = false, List<string>? PresentationFiles = null, string? TvBannerTransition = null,
+    string? DefaultCheckInImageFile = null);
 
 public record EventDto(
     int Id, string Title, string Description, DateTime StartsAt, DateTime EndsAt,
@@ -229,7 +231,8 @@ public record EventDto(
     // A name from categories.json, or null (no category).
     string? Category = null,
     // The automatic post-event feedback form is on for this event.
-    bool FeedbackForm = false, List<string>? PresentationFiles = null, string? TvBannerTransition = null);
+    bool FeedbackForm = false, List<string>? PresentationFiles = null, string? TvBannerTransition = null,
+    string? DefaultCheckInImageFile = null);
 // Turn an event's verify-only mode on or off (scanner switch).
 public record VerifyOnlyRequest(bool Enabled);
 
@@ -318,7 +321,14 @@ public record UserCheckInRequest(int EventId, int UserId, int? SessionId = null,
 public record CheckInResult(
     string Status, string? FullName, string? EventTitle, DateTime? CheckedInAt, string? Message = null,
     string? Level = null, string? SenateNo = null, string? Organization = null,
-    string? WelcomeMessage = null, string? PhotoUrl = null, string? SessionTitle = null);
+    string? WelcomeMessage = null, string? PhotoUrl = null, string? SessionTitle = null,
+    string? CheckInImageFile = null, bool ShowOverlay = true);
+
+public record CheckInImageSelectionRequest(List<int> RegistrationIds);
+public record CheckInImageAttendeeDto(int RegistrationId, string FullName, string? PhotoUrl,
+    string? CheckInImageFile, bool ShowOverlay);
+public record CheckInImageSettingsDto(string? CheckInImageFile, bool ShowOverlay);
+public record UpdateCheckInOverlayRequest(bool? ShowOverlay);
 
 public record AttendeeDto(
     int RegistrationId, string FullName, string Email, string? Organization, string? SenateNo, string? Phone,

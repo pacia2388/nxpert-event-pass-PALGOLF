@@ -251,7 +251,8 @@ public class CheckInController : ControllerBase
         if (reg.CheckedInAt is not null)
             return new CheckInResult("already", reg.DisplayName, ev.Title, reg.CheckedInAt,
                 Level: reg.User?.Level, SenateNo: reg.DisplaySenateNo, Organization: reg.DisplayOrganization,
-                WelcomeMessage: ev.WelcomeMessage, PhotoUrl: reg.DisplayPhoto, SessionTitle: sessionTitle);
+                WelcomeMessage: ev.WelcomeMessage, PhotoUrl: reg.DisplayPhoto, SessionTitle: sessionTitle,
+                CheckInImageFile: reg.CheckInImageFile, ShowOverlay: reg.ShowOverlay);
 
         // Registration must be confirmed by an admin before it can check in.
         if (reg.ConfirmedAt is null)
@@ -261,7 +262,8 @@ public class CheckInController : ControllerBase
         if (verify)
             return new CheckInResult("verified", reg.DisplayName, ev.Title, null,
                 Level: reg.User?.Level, SenateNo: reg.DisplaySenateNo, Organization: reg.DisplayOrganization,
-                WelcomeMessage: ev.WelcomeMessage, PhotoUrl: reg.DisplayPhoto, SessionTitle: sessionTitle);
+                WelcomeMessage: ev.WelcomeMessage, PhotoUrl: reg.DisplayPhoto, SessionTitle: sessionTitle,
+                CheckInImageFile: reg.CheckInImageFile, ShowOverlay: reg.ShowOverlay);
 
         // Window check (session window when present). Times are wall-clock → compare local "today".
         var today = DateTime.Now.Date;
@@ -281,6 +283,7 @@ public class CheckInController : ControllerBase
 
         return new CheckInResult("valid", reg.DisplayName, ev.Title, reg.CheckedInAt,
             Level: reg.User?.Level, SenateNo: reg.DisplaySenateNo, Organization: reg.DisplayOrganization,
-            WelcomeMessage: ev.WelcomeMessage, PhotoUrl: reg.DisplayPhoto, SessionTitle: sessionTitle);
+            WelcomeMessage: ev.WelcomeMessage, PhotoUrl: reg.DisplayPhoto, SessionTitle: sessionTitle,
+            CheckInImageFile: reg.CheckInImageFile, ShowOverlay: reg.ShowOverlay);
     }
 }

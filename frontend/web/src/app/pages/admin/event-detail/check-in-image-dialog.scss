@@ -1,0 +1,99 @@
+.event-title {
+  margin: 0 0 16px;
+  color: var(--mat-sys-on-surface-variant);
+}
+.image-rows {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.image-rows th,
+.image-rows td {
+  padding: 12px 8px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+.image-rows thead th {
+  font-size: 0.875rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+.image-rows .centered {
+  text-align: center;
+}
+.image-rows tbody .centered {
+  vertical-align: middle;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-inline: auto;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--mat-sys-surface-container-highest);
+}
+.image-drop {
+  position: relative;
+  width: 144px;
+  max-width: 100%;
+}
+.image-tile,
+.clear-image {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 0;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.image-tile {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 8 / 5;
+  font-size: 1.75rem;
+  overflow: hidden;
+  border: 1px dashed var(--mat-sys-outline);
+  border-radius: 8px;
+  color: var(--mat-sys-primary);
+  background: var(--mat-sys-surface);
+}
+.image-tile.has-preview {
+  border-style: solid;
+}
+.image-tile:enabled:hover,
+.clear-image:enabled:hover {
+  background: var(--mat-sys-surface-container-highest);
+}
+.image-tile:focus-visible,
+.clear-image:focus-visible {
+  outline: 2px solid var(--mat-sys-primary);
+  outline-offset: 2px;
+}
+.image-tile:disabled,
+.clear-image:disabled {
+  cursor: default;
+}
+.preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.clear-image {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 32px;
+  height: 32px;
+  font-size: 1.375rem;
+  border: 1px solid var(--mat-sys-outline);
+  border-radius: 50%;
+  color: var(--mat-sys-on-surface);
+  background: var(--mat-sys-surface);
+}
+.message {
+  margin: 4px 0 0;
+}

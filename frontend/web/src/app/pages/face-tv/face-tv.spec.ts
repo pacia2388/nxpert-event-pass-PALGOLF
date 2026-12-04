@@ -172,7 +172,105 @@ describe('Face TV check-in', () => {
     }
   });
 
-  it('loops the cached presentation separately from the event banner in standby and resets when scanning or a custom banner takes over', async () => {
+  it('uses the event background for every check-in result and leaves it out of standby', () => {
+    const theme = 'data:image/png;base64,theme';
+    tv['defaultCheckInImage'].set(theme);
+    expect(tv.spotlightBackground()).toBeNull();
+
+    const results = [
+      [null, 'Checking…'],
+      ['valid', '✓ Checked in'],
+      ['already', 'Already checked in'],
+      ['verified', '✓ Recognized — Verify only'],
+      ['notregistered', 'Please see the registration desk'],
+      ['invalid', 'Not checked in'],
+      ['unconfirmed', 'Registration not yet confirmed'],
+      ['notstarted', 'Check-in not open yet'],
+      ['ended', 'Check-in closed'],
+      ['error', 'Not checked in'],
+    ] as const;
+    for (const [status, badge] of results) {
+      const result = status ? { ...tv['errorResult']('Participant', ''), status } : null;
+      tv.current.set({ sequence: 1, name: 'Participant', photo: '', result });
+      expect(tv.spotlightBackground()).toBe(theme);
+      expect(tv.spotlight()?.badge).toBe(badge);
+    }
+
+    tv.current.set({
+      sequence: 2,
+      name: 'Participant',
+      photo: '',
+      result: { ...tv['errorResult']('Participant', ''), status: 'valid', queued: true },
+    });
+    expect(tv.spotlightBackground()).toBe(theme);
+    expect(tv.spotlight()?.badge).toBe('✓ Checked in (will sync)');
+    tv.current.set(null);
+    expect(tv.spotlightBackground()).toBeNull();
+  });
+
+  it('uses a cached assignment only for an accepted check-in and falls back if it cannot decode', async () => {
+    const image = 'data:image/png;base64,award';
+    const result = {
+      ...tv['errorResult']('Participant', ''),
+      status: 'valid',
+      checkInImageFile: 'award.png',
+      showOverlay: false,
+    } as const;
+    tv['bundle'] = { checkInImages: { 'award.png': image } } as unknown as OfflineBundle;
+    const decode = vi
+      .spyOn(tv as unknown as { prepareSlide(source: string): Promise<boolean> }, 'prepareSlide')
+      .mockResolvedValue(true);
+
+    expect(await tv['resolveCheckInImage'](result)).toBe(image);
+    expect(await tv['resolveCheckInImage']({ ...result, status: 'invalid' })).toBeUndefined();
+    decode.mockResolvedValue(false);
+    expect(await tv['resolveCheckInImage'](result)).toBeUndefined();
+  });
+
+  it('keeps the result colour available when the event has no check-in background', () => {
+    const result = { ...tv['errorResult']('Participant', ''), status: 'notregistered' } as const;
+    tv.current.set({ sequence: 1, name: 'Participant', photo: '', result });
+    expect(tv.spotlightBackground()).toBeNull();
+    expect(tv.spotlight()?.tone).toBe('notice');
+  });
+
+  it('plays the MP4 between check-in results and keeps the slideshow as its fallback', async () => {
+    vi.useFakeTimers();
+    try {
+      tv['presentationImages'].set(['data:slide']);
+      tv.customBanner.set({ eventId: 1, image: 'data:custom', name: 'Custom' });
+      tv.mp4ShowUrl.set('blob:local-event-video');
+      TestBed.tick();
+      expect(tv.standbyVisible()).toBe(true);
+      expect(tv.standbyFrames()).toEqual([]);
+
+      tv['setFaceBoxes']([], true);
+      const pending = { sequence: 1, name: 'Participant', photo: '', result: null };
+      tv.current.set(pending);
+      expect(tv.standbyVisible()).toBe(true);
+
+      const result = { ...tv['errorResult']('Participant', ''), status: 'valid' } as const;
+      tv.current.set({ ...pending, result });
+      tv['startDisplayTimer']();
+      expect(tv.standbyVisible()).toBe(false);
+      await vi.advanceTimersByTimeAsync(tv.displaySeconds() * 1000);
+      expect(tv.standbyVisible()).toBe(true);
+
+      tv.revealDisplay();
+      TestBed.tick();
+      expect(tv.standbyVisible()).toBe(false);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(tv.standbyVisible()).toBe(true);
+
+      tv.dismissMp4Show();
+      expect(tv.standbyFrames().map((frame) => frame.image)).toEqual(['data:slide']);
+      expect(tv.standbyVisible()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses the standby banner only when there are no presentation slides', async () => {
     vi.useFakeTimers();
     try {
       const load = vi.spyOn(
@@ -211,8 +309,12 @@ describe('Face TV check-in', () => {
       tv.customBanner.set({ eventId: 1, image: 'data:custom', name: 'Custom' });
       TestBed.tick();
       await vi.advanceTimersByTimeAsync(5000);
+      expect(tv.standbyFrames().at(-1)?.image).toBe('data:second');
+      tv['presentationImages'].set([]);
       expect(tv.standbyFrames().map((frame) => frame.image)).toEqual(['data:custom']);
       tv.customBanner.set(null);
+      expect(tv.standbyFrames().map((frame) => frame.image)).toEqual(['data:cover']);
+      tv['presentationImages'].set(['data:first', 'data:second']);
       tv.cameraOn.set(true);
       tv['setFaceBoxes']([], true);
       TestBed.tick();
@@ -276,13 +378,13 @@ describe('Face TV check-in', () => {
 
     tv['bundle'] = null;
     await tv['record'](scan('no-bundle-pass'));
-    expect(checkIn).toHaveBeenCalledWith('no-bundle-pass');
+    expect(checkIn).toHaveBeenCalledWith('no-bundle-pass', { eventId: 1 });
 
     tv['bundle'] = saved;
     preferBundle.set(false);
     expect(tv.faceMatcher()).toBe('server');
     await tv['record'](scan('fast-pass'));
-    expect(checkIn).toHaveBeenCalledWith('fast-pass');
+    expect(checkIn).toHaveBeenCalledWith('fast-pass', { eventId: 1 });
     expect(localCheckIn).toHaveBeenCalledTimes(1);
   });
 

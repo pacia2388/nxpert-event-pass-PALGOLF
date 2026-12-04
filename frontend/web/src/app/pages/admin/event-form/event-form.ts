@@ -17,6 +17,8 @@ import { ToastService } from '../../../core/toast.service';
 import { EventFormat, EventUpsert, FieldType, SessionUpsert } from '../../../core/models';
 import { CategoryService } from '../../../core/category.service';
 import { EventCategory } from '../../../core/event-category';
+import { cachedPresentationImages } from '../../../core/offline-bundle';
+import { OfflineService } from '../../../core/offline.service';
 
 interface BuilderField {
   key: string;
@@ -114,6 +116,7 @@ function combine(date: Date | null, time: string): string {
 })
 export class EventFormComponent implements OnInit {
   private api = inject(ApiService);
+  private offline = inject(OfflineService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private toast = inject(ToastService);
@@ -158,6 +161,9 @@ export class EventFormComponent implements OnInit {
   capacity: number | null = null;
   registeredCount = 0; // for edit: capacity can't be set below this
   bannerImage: string | null = null;
+  readonly defaultCheckInImage = signal<PresentationSlide | null>(null);
+  readonly defaultCheckInImageBusy = signal(false);
+  readonly defaultCheckInImageError = signal<string | null>(null);
   readonly presentation = signal<PresentationSlide[]>([]);
   readonly presentationBusy = signal(false);
   readonly presentationError = signal<string | null>(null);
@@ -253,24 +259,90 @@ export class EventFormComponent implements OnInit {
     }
   }
 
-  private async loadPresentation(files: string[]): Promise<void> {
-    const slides: PresentationSlide[] = files.map((file) => ({ file, preview: null }));
-    this.presentation.set(slides);
-    for (const slide of slides) {
+  async onDefaultCheckInImageSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const image = input.files?.[0];
+    input.value = '';
+    if (!image || this.defaultCheckInImageBusy()) return;
+
+    this.defaultCheckInImageBusy.set(true);
+    this.defaultCheckInImageError.set(null);
+    try {
+      const { file } = await firstValueFrom(this.api.uploadPresentationImage(image));
+      if (!this.destroyRef.destroyed)
+        this.setDefaultCheckInImage({ file, preview: URL.createObjectURL(image) });
+    } catch {
+      this.defaultCheckInImageError.set('Could not upload the default check-in image.');
+    } finally {
+      this.defaultCheckInImageBusy.set(false);
+    }
+  }
+
+  removeDefaultCheckInImage(): void {
+    this.setDefaultCheckInImage(null);
+    this.defaultCheckInImageError.set(null);
+  }
+
+  private setDefaultCheckInImage(image: PresentationSlide | null): void {
+    const oldPreview = this.defaultCheckInImage()?.preview;
+    if (oldPreview) URL.revokeObjectURL(oldPreview);
+    this.defaultCheckInImage.set(image);
+  }
+
+  private async loadDefaultCheckInImage(file: string): Promise<void> {
+    const slide = { file, preview: null };
+    this.setDefaultCheckInImage(slide);
+    try {
+      const blob = await firstValueFrom(this.api.getPresentationImage(file));
+      if (!this.destroyRef.destroyed && this.defaultCheckInImage() === slide)
+        this.setDefaultCheckInImage({ file, preview: URL.createObjectURL(blob) });
+    } catch {
+      if (!this.destroyRef.destroyed && this.defaultCheckInImage() === slide)
+        this.defaultCheckInImageError.set('Could not load the default check-in image preview.');
+    }
+  }
+
+  private async loadPresentation(eventId: number, files: string[]): Promise<void> {
+    this.presentation.set(files.map((file) => ({ file, preview: null })));
+    if (!files.length) return;
+
+    const saved = await this.offline.getBundle(eventId).catch(() => null);
+    if (this.destroyRef.destroyed) return;
+    this.showPresentationPreviews(cachedPresentationImages(saved));
+    if (this.presentation().every((slide) => slide.preview)) return;
+
+    // Fill misses through the same persisted bundle Face TV reads.
+    const refreshed = await this.offline.refreshBundle(eventId);
+    if (this.destroyRef.destroyed) return;
+    this.showPresentationPreviews(cachedPresentationImages(refreshed));
+
+    // Individual previews can still load if offline storage or the bundle refresh is unavailable.
+    const missing = new Set(
+      this.presentation()
+        .filter((slide) => !slide.preview)
+        .map((slide) => slide.file),
+    );
+    for (const file of missing) {
+      if (this.destroyRef.destroyed) return;
+      if (!this.presentation().some((slide) => slide.file === file && !slide.preview)) continue;
       try {
-        const image = await firstValueFrom(this.api.getPresentationImage(slide.file));
-        if (this.destroyRef.destroyed) return;
-        if (this.presentation().includes(slide)) {
-          const preview = URL.createObjectURL(image);
-          this.presentation.update((current) =>
-            current.map((item) => (item === slide ? { ...item, preview } : item)),
-          );
-        }
+        const image = await this.offline.presentationImage(file);
+        if (!this.destroyRef.destroyed) this.showPresentationPreviews(new Map([[file, image]]));
       } catch {
-        if (this.destroyRef.destroyed) return;
-        this.presentationError.set('One or more presentation previews could not be loaded.');
+        if (!this.destroyRef.destroyed)
+          this.presentationError.set('One or more presentation previews could not be loaded.');
       }
     }
+  }
+
+  private showPresentationPreviews(images: Map<string, string>): void {
+    if (!images.size) return;
+    this.presentation.update((slides) =>
+      slides.map((slide) => {
+        const preview = images.get(slide.file);
+        return !slide.preview && preview ? { ...slide, preview } : slide;
+      }),
+    );
   }
 
   movePresentation(index: number, direction: -1 | 1): void {
@@ -284,7 +356,7 @@ export class EventFormComponent implements OnInit {
   removePresentation(index: number): void {
     if (this.presentationBusy()) return;
     const preview = this.presentation()[index]?.preview;
-    if (preview) URL.revokeObjectURL(preview);
+    if (preview?.startsWith('blob:')) URL.revokeObjectURL(preview);
     this.presentation.update((slides) => slides.filter((_, i) => i !== index));
   }
 
@@ -573,7 +645,10 @@ export class EventFormComponent implements OnInit {
 
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => {
-      for (const { preview } of this.presentation()) if (preview) URL.revokeObjectURL(preview);
+      for (const { preview } of this.presentation())
+        if (preview?.startsWith('blob:')) URL.revokeObjectURL(preview);
+      const preview = this.defaultCheckInImage()?.preview;
+      if (preview) URL.revokeObjectURL(preview);
     });
     const idParam = this.route.snapshot.paramMap.get('id');
     if (idParam) {
@@ -600,7 +675,9 @@ export class EventFormComponent implements OnInit {
           this.capacity = e.capacity;
           this.registeredCount = e.registeredCount;
           this.bannerImage = e.bannerImage;
-          void this.loadPresentation(e.presentationFiles ?? []);
+          void this.loadPresentation(e.id, e.presentationFiles ?? []);
+          if (e.defaultCheckInImageFile)
+            void this.loadDefaultCheckInImage(e.defaultCheckInImageFile);
           this.welcomeMessage = e.welcomeMessage ?? '';
           this.registrationFees = e.registrationFees ?? '';
           this.notifyOnKitClaim = e.notifyOnKitClaim;
@@ -678,7 +755,13 @@ export class EventFormComponent implements OnInit {
   }
 
   save(): void {
-    if (!this.isValid || this.bannerBusy() || this.presentationBusy()) return;
+    if (
+      !this.isValid ||
+      this.bannerBusy() ||
+      this.presentationBusy() ||
+      this.defaultCheckInImageBusy()
+    )
+      return;
     const body: EventUpsert = {
       title: this.title.trim(),
       description: this.description,
@@ -706,6 +789,7 @@ export class EventFormComponent implements OnInit {
         })),
       bannerImage: this.bannerImage,
       presentationFiles: this.presentation().map((slide) => slide.file),
+      defaultCheckInImageFile: this.defaultCheckInImage()?.file ?? '',
       welcomeMessage: this.welcomeMessage.trim() || null,
       registrationFees: this.registrationFees.trim() || null,
       schedule: this.scheduleRows

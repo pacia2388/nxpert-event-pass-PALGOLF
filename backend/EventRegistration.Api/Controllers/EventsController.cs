@@ -114,7 +114,8 @@ public class EventsController : ControllerBase
             e.Category,
             feedbackForm,
             includeMeeting ? ReadPresentation(e.PresentationFilesJson) : null,
-            includeMeeting ? e.TvBannerTransition : null);
+            includeMeeting ? e.TvBannerTransition : null,
+            includeMeeting ? e.DefaultCheckInImageFile : null);
     }
 
     private static MealDto ToMealDto(Meal m) =>
@@ -204,6 +205,8 @@ public class EventsController : ControllerBase
             return "Choose None, Fade, or Slide for the TV banner transition.";
         if (req.PresentationFiles?.Any(file => !_presentationFiles.Exists(file)) == true)
             return "A presentation image could not be found. Add it again before saving.";
+        if (!string.IsNullOrEmpty(req.DefaultCheckInImageFile) && !_presentationFiles.Exists(req.DefaultCheckInImageFile))
+            return "The default check-in image could not be found. Upload it again before saving.";
         return null;
     }
 
@@ -414,6 +417,8 @@ public class EventsController : ControllerBase
                 Confirmed = r.ConfirmedAt != null,
                 r.CheckedInAt,
                 r.DisplayPhotoChangedAt,
+                r.CheckInImageFile,
+                r.ShowOverlay,
                 GuestPhoto = photos ? r.GuestPhoto : null,
                 HasGuestPhoto = r.GuestPhoto != null,
                 Member = r.User == null ? null : new
@@ -439,7 +444,8 @@ public class EventsController : ControllerBase
             r.Token.ToString(), r.UserId,
             r.UserId == null ? r.GuestFullName : null,
             r.SessionId, r.Confirmed, r.CheckedInAt, r.GuestPhoto,
-            r.UserId == null && r.HasGuestPhoto ? PhotoVersion(r.DisplayPhotoChangedAt) : null)).ToList();
+            r.UserId == null && r.HasGuestPhoto ? PhotoVersion(r.DisplayPhotoChangedAt) : null,
+            r.CheckInImageFile, r.ShowOverlay)).ToList();
 
         var sessions = e.Sessions.OrderBy(s => s.StartsAt)
             .Select(s => new OfflineSessionDto(s.Id, s.Title, s.StartsAt, s.EndsAt, s.Venue, s.Capacity))
@@ -448,7 +454,7 @@ public class EventsController : ControllerBase
         var presentation = ReadPresentation(e.PresentationFilesJson);
         var ev = new OfflineEventDto(e.Id, e.Title, e.PublicSlug, e.WelcomeMessage, e.StartsAt,
             e.EndsAt, e.Venue, e.Status, e.IsPublicLinkEnabled, photos ? e.BannerImage : null, e.VerifyOnly,
-            e.TvBannerTransition);
+            e.TvBannerTransition, e.DefaultCheckInImageFile);
 
         var tokens = since is null ? null
             : (await _db.Registrations.Where(r => r.EventId == id).Select(r => r.Token).ToListAsync())
@@ -598,6 +604,7 @@ public class EventsController : ControllerBase
             BannerImage = string.IsNullOrEmpty(req.BannerImage) ? null : req.BannerImage,
             PresentationFilesJson = WritePresentation(req.PresentationFiles),
             TvBannerTransition = req.TvBannerTransition,
+            DefaultCheckInImageFile = string.IsNullOrEmpty(req.DefaultCheckInImageFile) ? null : req.DefaultCheckInImageFile,
             WelcomeMessage = string.IsNullOrWhiteSpace(req.WelcomeMessage) ? null : req.WelcomeMessage.Trim(),
             RegistrationFees = string.IsNullOrWhiteSpace(req.RegistrationFees) ? null : req.RegistrationFees.Trim(),
             ScheduleJson = FormJson.WriteSchedule(req.Schedule),
@@ -651,6 +658,8 @@ public class EventsController : ControllerBase
             e.PresentationFilesJson = WritePresentation(req.PresentationFiles);
         if (req.TvBannerTransition is not null)
             e.TvBannerTransition = req.TvBannerTransition;
+        if (req.DefaultCheckInImageFile is not null)
+            e.DefaultCheckInImageFile = req.DefaultCheckInImageFile.Length == 0 ? null : req.DefaultCheckInImageFile;
         e.WelcomeMessage = string.IsNullOrWhiteSpace(req.WelcomeMessage) ? null : req.WelcomeMessage.Trim();
         e.RegistrationFees = string.IsNullOrWhiteSpace(req.RegistrationFees) ? null : req.RegistrationFees.Trim();
         e.ScheduleJson = FormJson.WriteSchedule(req.Schedule);

@@ -33,6 +33,7 @@ import { OfflineService } from '../../core/offline.service';
 import { CheckInFaceMatcher, FaceHit } from '../../core/checkin-face-matcher.service';
 import { BeepService } from '../../core/beep.service';
 import { BundleButtonsComponent } from '../../shared/bundle-buttons';
+import { Mp4ShowButtonComponent } from './mp4-show-button';
 import { openScreenDisplay } from './screen-display-dialog';
 import {
   CheckInOptions,
@@ -151,6 +152,7 @@ const SUCCESS_STATES = new Set<BannerState>([
     MatSelectModule,
     MatSlideToggleModule,
     BundleButtonsComponent,
+    Mp4ShowButtonComponent,
   ],
   templateUrl: './scanner.html',
   styleUrl: './scanner.scss',

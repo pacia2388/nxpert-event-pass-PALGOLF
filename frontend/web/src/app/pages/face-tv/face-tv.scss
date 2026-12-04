@@ -146,12 +146,67 @@
   background: var(--tone-bg);
   animation: enter 400ms ease-out;
 }
+.spotlight-background {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #120c0f;
+  pointer-events: none;
+}
+.participant-artwork {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: var(--surface-0);
+  color: var(--text-primary);
+  text-align: center;
+}
+.participant-artwork.artwork-only {
+  grid-template-rows: minmax(0, 1fr);
+}
+.participant-artwork img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.artwork-details {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  column-gap: 1em;
+  padding: 1vmin 3vmin;
+  background: var(--surface-1);
+  overflow-wrap: anywhere;
+}
+.artwork-details h1,
+.artwork-details p {
+  margin: 0;
+  font-size: clamp(18px, 3vmin, 42px);
+  line-height: 1.35;
+}
+.artwork-details h1 {
+  font-weight: 700;
+}
+
+.spotlight.has-background {
+  // Shade the region behind the attendee details so the edges of the artwork stay visible.
+  background: radial-gradient(ellipse 56% 74% at center, rgb(0 0 0 / 70%) 35%, transparent 100%);
+  text-shadow:
+    0 2px 5px rgb(0 0 0 / 90%),
+    0 2px 14px rgb(0 0 0 / 75%);
+}
 .spotlight.tone-warn {
   --tone-bg: linear-gradient(160deg, #f9ab00, #d98e00);
 }
 // Yellow is light for white text, so the text gets a dark outline-like shadow to stay readable
 // across a room, and the progress bar is dark.
-.spotlight.tone-notice {
+.spotlight.tone-notice:not(.has-background) {
   --tone-bg: linear-gradient(160deg, #ffd600, #fbc02d);
   text-shadow:
     0 1px 3px rgb(0 0 0 / 65%),
@@ -540,6 +595,16 @@
   place-items: center;
   overflow: hidden;
   background: var(--surface-0);
+}
+.standby[hidden] {
+  display: none;
+}
+.standby-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .standby-frame {
   position: absolute;

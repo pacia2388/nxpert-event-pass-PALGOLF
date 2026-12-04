@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, HttpResponse } from '@angular/common/http';
 import { of, Subject, throwError } from 'rxjs';
 import { ApiService } from './api.service';
 import { AuthService } from './auth.service';
@@ -164,6 +164,51 @@ describe('local bundle refresh', () => {
     expect(refreshed.event.tvBannerTransition).toBe('None');
     expect(refreshed.event.presentationImages).toEqual(merged.event.presentationImages);
     expect(missingPhotoKeys(refreshed)).toEqual([]);
+  });
+
+  it('keeps an unchanged default check-in image and clears the cached bytes when the file changes', () => {
+    const saved = bundle();
+    saved.event.defaultCheckInImageFile = 'theme.png';
+    saved.event.defaultCheckInImage = 'data:image/png;base64,old';
+    const answer = bundle({ since: saved.generatedAt, tokens: [] });
+    answer.event.defaultCheckInImageFile = 'theme.png';
+
+    const merged = mergeBundle(saved, answer);
+    expect(merged.event.defaultCheckInImage).toBe(saved.event.defaultCheckInImage);
+    expect(parseEventDataFile(JSON.stringify(merged), 1).event.defaultCheckInImage).toBe(
+      saved.event.defaultCheckInImage,
+    );
+
+    answer.event.defaultCheckInImageFile = 'new.png';
+    expect(mergeBundle(merged, answer).event.defaultCheckInImage).toBeNull();
+    answer.event.defaultCheckInImageFile = null;
+    expect(mergeBundle(merged, answer).event.defaultCheckInImage).toBeNull();
+  });
+
+  it('reuses check-in artwork by file ID and keeps overlay changes and removals in a delta', () => {
+    const saved = bundle({
+      registrations: [
+        reg('a', { checkInImageFile: 'shared.png', showOverlay: false }),
+        reg('b', { checkInImageFile: 'shared.png' }),
+        reg('c', { checkInImageFile: 'removed.png' }),
+      ],
+      checkInImages: { 'shared.png': 'data:shared', 'removed.png': 'data:removed' },
+    });
+    const merged = mergeBundle(
+      saved,
+      bundle({
+        since: saved.generatedAt,
+        tokens: ['a', 'b'],
+        registrations: [reg('a', { checkInImageFile: 'shared.png', showOverlay: true })],
+      }),
+    );
+
+    expect(merged.checkInImages).toEqual({ 'shared.png': 'data:shared' });
+    expect(merged.registrations[0].showOverlay).toBe(true);
+    expect(parseEventDataFile(JSON.stringify(merged), 1).checkInImages).toEqual(
+      merged.checkInImages,
+    );
+    expect(mergeBundle(merged, bundle()).checkInImages).toEqual({});
   });
 
   it('drops a member whose last registration is gone', () => {
@@ -377,9 +422,14 @@ describe('offline bundle transfer and check-in', () => {
     expect(paths.slice(3).every((request) => request.authorization === null)).toBe(true);
   });
 
-  it('exports, clears storage, and restores face matches and offline QR check-in', async () => {
+  it('exports, clears storage, and restores face matches, attendee artwork, and offline QR check-in', async () => {
     expect(await seedModel()).toBe(model);
-    await offline.saveBundle(checkInBundle());
+    const source = checkInBundle();
+    const artwork = 'data:image/png;base64,YXdhcmQ=';
+    source.registrations[0].checkInImageFile = 'ana.png';
+    source.registrations[0].showOverlay = false;
+    source.checkInImages = { 'ana.png': artwork };
+    await offline.saveBundle(source);
     const gallery = (await faces.savedTemplates(eventId))!;
     const before = new BrowserArcFaceService();
     before.setGallery(gallery);
@@ -393,10 +443,16 @@ describe('offline bundle transfer and check-in', () => {
     expect(await offline.getBundle(eventId)).toBeNull();
     expect(await faces.savedModel()).toBeNull();
 
-    await offline.importEventData(file(dataExport.blob, dataExport.name), eventId);
+    const imported = await offline.importEventData(file(dataExport.blob, dataExport.name), eventId);
+    expect(imported.checkInImages).toEqual({ 'ana.png': artwork });
+    expect((await offline.getBundle(eventId))?.checkInImages?.['ana.png']).toBe(artwork);
     expect((await faces.status(eventId)).usable).toBe(false);
     const checkIn = await offline.localCheckIn(eventId, 'REG:PASS-ANA');
-    expect(checkIn.status).toBe('valid');
+    expect(checkIn).toMatchObject({
+      status: 'valid',
+      checkInImageFile: 'ana.png',
+      showOverlay: false,
+    });
     expect(offline.pending()).toBe(1);
     expect(api.syncCheckIns).not.toHaveBeenCalled();
 
@@ -409,6 +465,15 @@ describe('offline bundle transfer and check-in', () => {
     expect(after.identify(embedding)).toEqual(before.identify(embedding));
     expect((await offline.getBundle(eventId))?.registrations[0].checkedInAt).toBe(
       checkIn.checkedInAt,
+    );
+  });
+
+  it('refuses to export a saved bundle if it still needs an attendee image', async () => {
+    const source = checkInBundle();
+    source.registrations[0].checkInImageFile = 'missing.png';
+    await offline.saveBundle(source);
+    await expect(offline.exportEventData(eventId)).rejects.toThrow(
+      'Some attendee check-in images are missing',
     );
   });
 
@@ -507,6 +572,7 @@ describe('explicit event downloads', () => {
   const saved = bundle({ etag: '"version"' });
   const getOfflineBundle = vi.fn();
   const hasTemplatesFor = vi.fn();
+  const savedTemplates = vi.fn();
   let service: OfflineService;
 
   beforeEach(() => {
@@ -515,7 +581,7 @@ describe('explicit event downloads', () => {
       providers: [
         { provide: ApiService, useValue: { getOfflineBundle } },
         { provide: FaceDataNotices, useValue: {} },
-        { provide: OfflineFaceService, useValue: { hasTemplatesFor } },
+        { provide: OfflineFaceService, useValue: { hasTemplatesFor, savedTemplates } },
       ],
     });
     service = TestBed.inject(OfflineService);
@@ -531,6 +597,39 @@ describe('explicit event downloads', () => {
       etag: saved.etag,
       photos: false,
     });
+  });
+
+  it('downloads a newly assigned image once and exports it with both registrations', async () => {
+    const source = bundle({
+      registrations: [
+        reg('a', { checkInImageFile: 'award.png', showOverlay: false }),
+        reg('b', { checkInImageFile: 'award.png' }),
+      ],
+    });
+    const artwork = 'data:image/png;base64,YXdhcmQ=';
+    getOfflineBundle.mockReturnValue(of(new HttpResponse({ body: source })));
+    const download = vi.spyOn(service, 'presentationImage').mockResolvedValue(artwork);
+    vi.spyOn(
+      service as unknown as { putBundle(bundle: OfflineBundle): Promise<void> },
+      'putBundle',
+    ).mockResolvedValue(undefined);
+    savedTemplates.mockResolvedValue(null);
+
+    const downloaded = await service.refreshBundle(1, 'full');
+    const exported = (await service.exportEventData(1, downloaded))!;
+    expect(download).toHaveBeenCalledExactlyOnceWith('award.png');
+    expect(exported.bundle.checkInImages).toEqual({ 'award.png': artwork });
+    expect(exported.bundle.registrations).toMatchObject(source.registrations);
+  });
+
+  it('rejects a file download if an attendee image is unavailable', async () => {
+    const source = bundle({ registrations: [reg('a', { checkInImageFile: 'missing.png' })] });
+    getOfflineBundle.mockReturnValue(of(new HttpResponse({ body: source })));
+    vi.spyOn(service, 'presentationImage').mockRejectedValue(new Error('File unavailable'));
+
+    await expect(service.refreshBundle(1, 'full')).rejects.toThrow(
+      'Could not download all attendee check-in images',
+    );
   });
 
   it('requests every row and inline photos for export even with a current local copy', async () => {

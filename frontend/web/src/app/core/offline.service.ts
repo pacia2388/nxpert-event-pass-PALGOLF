@@ -1,7 +1,7 @@
 import { FaceDataNotices } from './face-data-notices';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { ApiService } from './api.service';
 import { classifySpeed, ConnectionSpeed, SAMPLES } from './connection-speed';
 import { OfflineFaceService } from './offline-face.service';
@@ -11,6 +11,7 @@ import {
   EventDataFile,
   fileStamp,
   mergeBundle,
+  missingCheckInImageFiles,
   missingPhotoKeys,
   parseEventDataFile,
 } from './offline-bundle';
@@ -202,7 +203,7 @@ export class OfflineService {
         res = await firstValueFrom(
           this.api.getOfflineBundle(eventId, {
             since: current?.generatedAt,
-            etag: current?.etag,
+            etag: current && !missingCheckInImageFiles(current).length ? current.etag : undefined,
             photos: mode === 'full',
           }),
         );
@@ -228,6 +229,29 @@ export class OfflineService {
         cachedSlides.set(file, image);
       }
       merged.event.presentationImages = presentation;
+      const checkInImageFile = merged.event.defaultCheckInImageFile;
+      if (checkInImageFile && !merged.event.defaultCheckInImage) {
+        merged.event.defaultCheckInImage =
+          cachedSlides.get(checkInImageFile) ??
+          (await this.presentationImage(checkInImageFile).catch(() => null));
+        // The rest of the bundle remains usable, and a later refresh can retry the image.
+        if (!merged.event.defaultCheckInImage) merged.etag = null;
+      }
+      const checkInImages = (merged.checkInImages ??= {});
+      for (const file of missingCheckInImageFiles(merged)) {
+        try {
+          checkInImages[file] =
+            cachedSlides.get(file) ??
+            (file === checkInImageFile ? merged.event.defaultCheckInImage : null) ??
+            (await this.presentationImage(file));
+        } catch (error) {
+          if (mode === 'full')
+            throw new Error('Could not download all attendee check-in images. Please try again.', {
+              cause: error,
+            });
+          merged.etag = null;
+        }
+      }
       const change =
         answer.faceData &&
         (await this.offlineFace.mergeTemplates(
@@ -246,8 +270,9 @@ export class OfflineService {
   }
 
   /** Use the original file bytes in the portable offline bundle, including GIF animation. */
-  async presentationImage(file: string): Promise<string> {
-    const blob = await firstValueFrom(this.api.getPresentationImage(file));
+  async presentationImage(file: string, timeoutMs?: number): Promise<string> {
+    const request = this.api.getPresentationImage(file);
+    const blob = await firstValueFrom(timeoutMs ? request.pipe(timeout(timeoutMs)) : request);
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);
@@ -258,12 +283,15 @@ export class OfflineService {
 
   // ---- Event data file (.nxdata) ----
 
-  /** This browser's copy of the event data as a file, with its face data; null when none is saved. */
+  /** Export a downloaded snapshot or this browser's saved copy, including artwork and face data. */
   async exportEventData(
     eventId: number,
+    downloaded?: OfflineBundle | null,
   ): Promise<{ blob: Blob; name: string; bundle: OfflineBundle } | null> {
-    const bundle = await this.getBundle(eventId);
+    const bundle = downloaded ?? (await this.getBundle(eventId));
     if (!bundle) return null;
+    if (missingCheckInImageFiles(bundle).length)
+      throw new Error('Some attendee check-in images are missing. Download the event data again.');
     const t = await this.offlineFace.savedTemplates(eventId);
     const faceData = t
       ? {
@@ -430,6 +458,9 @@ export class OfflineService {
       // The display photo only: a guest's upload, otherwise the account photo.
       photoUrl: reg.displayPicture ?? member?.photoUrl ?? null,
       sessionTitle: w.title,
+      ...(status === 'valid' || status === 'already' || status === 'verified'
+        ? { checkInImageFile: reg.checkInImageFile ?? null, showOverlay: reg.showOverlay ?? true }
+        : {}),
     });
 
     if (opts.sessionId != null && reg.sessionId !== opts.sessionId)

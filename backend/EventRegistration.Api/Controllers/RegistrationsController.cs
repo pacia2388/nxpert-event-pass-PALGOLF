@@ -157,10 +157,7 @@ public class RegistrationsController : ControllerBase
         // editing one member never touches other members who share the same email/phone.
         var siblings = await _db.Registrations
             .Include(r => r.Event).Include(r => r.Session)
-            .Where(r => r.EventId == reg.EventId && (
-                (reg.UserId != null && r.UserId == reg.UserId) ||
-                (reg.UserId == null && r.UserId == null &&
-                    reg.GuestSenateNo != null && r.GuestSenateNo == reg.GuestSenateNo)))
+            .ForParticipant(reg.EventId, reg.UserId, reg.GuestSenateNo, reg.Id)
             .ToListAsync();
         if (siblings.Count == 0) siblings.Add(reg);
         // Preserve locked sub-event registrations (checked in / ended) even when a sibling is editable.
@@ -296,6 +293,7 @@ public class RegistrationsController : ControllerBase
         var responsesJson = FormJson.WriteResponses(req.Responses);
         int created = 0, already = 0;
         var added = new List<Registration>();
+        var checkInImage = await _db.Registrations.CheckInImageForAsync(ev.Id, uid, null);
         foreach (var sid in targets)
         {
             if (await _db.Registrations.AnyAsync(r => r.EventId == ev.Id && r.SessionId == sid && r.UserId == uid))
@@ -311,6 +309,8 @@ public class RegistrationsController : ControllerBase
                 EventId = ev.Id,
                 SessionId = sid,
                 UserId = uid,
+                CheckInImageFile = checkInImage.CheckInImageFile,
+                ShowOverlay = checkInImage.ShowOverlay,
                 Token = Guid.NewGuid(),
                 RegisteredAt = DateTime.Now,
                 FormResponses = responsesJson,
@@ -439,6 +439,7 @@ public class RegistrationsController : ControllerBase
         var responsesJson = FormJson.WriteResponses(req.Responses);
         int created = 0, already = 0;
         var added = new List<Registration>();
+        var checkInImage = await _db.Registrations.CheckInImageForAsync(ev.Id, null, senate);
         foreach (var sid in targets)
         {
             // The member (ID No.) is the key: a repeat submission for the same member + sub-event
@@ -466,6 +467,8 @@ public class RegistrationsController : ControllerBase
                 FacePhoto = face,
                 FaceEmbedding = check?.Embedding,
                 GuestPhoto = displayPicture,
+                CheckInImageFile = checkInImage.CheckInImageFile,
+                ShowOverlay = checkInImage.ShowOverlay,
             };
             _db.Registrations.Add(reg);
             added.Add(reg);
@@ -581,6 +584,7 @@ public class RegistrationsController : ControllerBase
             var face = string.IsNullOrWhiteSpace(item.FacePhoto)
                 || !item.FacePhoto.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase) ? null : item.FacePhoto;
             var before = created;
+            var checkInImage = await _db.Registrations.CheckInImageForAsync(ev.Id, null, senate);
             var faceData = face is null ? null : await FaceMatcher.EmbedJsonAsync(_faceEngine, face);
             foreach (var sid in targets)
             {
@@ -605,6 +609,8 @@ public class RegistrationsController : ControllerBase
                     FacePhoto = face,
                     FaceEmbedding = faceData,
                     GuestPhoto = string.IsNullOrWhiteSpace(item.DisplayPicture) ? null : item.DisplayPicture,
+                    CheckInImageFile = checkInImage.CheckInImageFile,
+                    ShowOverlay = checkInImage.ShowOverlay,
                 };
                 _db.Registrations.Add(reg);
                 added.Add(reg);

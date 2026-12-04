@@ -118,6 +118,51 @@ public class OfflineBundleRefreshTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Default_check_in_image_can_be_saved_and_cleared_independently_of_the_slideshow()
+    {
+        using var admin = await api.AdminAsync();
+        var start = DateTime.Today.AddDays(2);
+        using var image = new ByteArrayContent(Convert.FromHexString(
+            "47494638396101000100800000FF000000FF0021FF0B4E45545343415045322E30030100000021F90400280000002C000000000100010000020244010021F90400280000002C00000000010001000002024C01003B"));
+        using var upload = await admin.PostAsync("/api/events/presentation-images", image);
+        upload.EnsureSuccessStatusCode();
+        var file = (await upload.Content.ReadFromJsonAsync<PresentationUpload>())!.File;
+
+        var request = new EventUpsertRequest("Check-in background", "", start, start.AddHours(8),
+            "Course", true, "Published", null, null, null, null, null, null, null,
+            PresentationFiles: [file], DefaultCheckInImageFile: file);
+        using var create = await admin.PostAsJsonAsync("/api/events", request);
+        create.EnsureSuccessStatusCode();
+        var created = (await create.Content.ReadFromJsonAsync<EventDto>())!;
+        var url = $"/api/events/{created.Id}";
+        Assert.Equal(file, created.DefaultCheckInImageFile);
+        Assert.Equal(file, (await admin.GetFromJsonAsync<EventDto>(url))!.DefaultCheckInImageFile);
+        var browse = (await admin.GetFromJsonAsync<List<EventDto>>("/api/events/browse"))!;
+        Assert.Null(browse.Single(e => e.Id == created.Id).DefaultCheckInImageFile);
+
+        using var bundle = await admin.GetAsync(url + "/offline-bundle");
+        bundle.EnsureSuccessStatusCode();
+        Assert.Equal(file, (await bundle.Content.ReadFromJsonAsync<OfflineBundleDto>())!.Event.DefaultCheckInImageFile);
+        using var invalid = await admin.PutAsJsonAsync(url, request with { DefaultCheckInImageFile = "missing.png" });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        using var legacy = await admin.PutAsJsonAsync(url, request with { DefaultCheckInImageFile = null });
+        legacy.EnsureSuccessStatusCode();
+        Assert.Equal(file, (await legacy.Content.ReadFromJsonAsync<EventDto>())!.DefaultCheckInImageFile);
+
+        using var remove = await admin.PutAsJsonAsync(url, request with { DefaultCheckInImageFile = "" });
+        remove.EnsureSuccessStatusCode();
+        var cleared = (await remove.Content.ReadFromJsonAsync<EventDto>())!;
+        Assert.Null(cleared.DefaultCheckInImageFile);
+        Assert.Equal(new[] { file }, cleared.PresentationFiles);
+        using var refresh = new HttpRequestMessage(HttpMethod.Get, url + "/offline-bundle");
+        refresh.Headers.IfNoneMatch.Add(bundle.Headers.ETag!);
+        using var refreshed = await admin.SendAsync(refresh);
+        refreshed.EnsureSuccessStatusCode();
+        Assert.Null((await refreshed.Content.ReadFromJsonAsync<OfflineBundleDto>())!.Event.DefaultCheckInImageFile);
+    }
+
+    [Fact]
     public async Task Presentation_rejects_non_images_invalid_paths_and_unknown_transitions()
     {
         using var admin = await api.AdminAsync();

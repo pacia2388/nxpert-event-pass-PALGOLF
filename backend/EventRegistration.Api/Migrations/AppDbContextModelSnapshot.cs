@@ -236,6 +236,10 @@ namespace EventRegistration.Api.Migrations
                     b.Property<int>("CreatedByUserId")
                         .HasColumnType("int");
 
+                    b.Property<string>("DefaultCheckInImageFile")
+                        .HasMaxLength(69)
+                        .HasColumnType("nvarchar(69)");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -1148,6 +1152,10 @@ namespace EventRegistration.Api.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("CheckInImageFile")
+                        .HasMaxLength(69)
+                        .HasColumnType("nvarchar(69)");
+
                     b.Property<string>("CheckInMethod")
                         .HasMaxLength(10)
                         .HasColumnType("nvarchar(10)");
@@ -1233,6 +1241,11 @@ namespace EventRegistration.Api.Migrations
 
                     b.Property<int?>("SessionId")
                         .HasColumnType("int");
+
+                    b.Property<bool>("ShowOverlay")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<Guid>("Token")
                         .HasColumnType("uniqueidentifier");

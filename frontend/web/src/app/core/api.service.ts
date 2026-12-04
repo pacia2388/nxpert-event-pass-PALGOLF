@@ -19,6 +19,8 @@ import {
   AttendeeDto,
   EventAttendanceSummary,
   CheckInOptions,
+  CheckInImageAttendee,
+  CheckInImageSettings,
   InvitationMessageRequest,
   InvitationMessageResult,
   InvitationEmail,
@@ -545,6 +547,46 @@ export class ApiService {
   // ---- Attendance ----
   attendance(eventId: number): Observable<AttendeeDto[]> {
     return this.http.get<AttendeeDto[]>(this.url(`/api/events/${eventId}/attendance`));
+  }
+  checkInImageAttendees(
+    eventId: number,
+    registrationIds: number[],
+  ): Observable<CheckInImageAttendee[]> {
+    return this.http.post<CheckInImageAttendee[]>(
+      this.url(`/api/events/${eventId}/attendance/check-in-images/selection`),
+      { registrationIds },
+    );
+  }
+  setAttendeeCheckInImage(
+    eventId: number,
+    registrationId: number,
+    image: File,
+  ): Observable<CheckInImageSettings> {
+    return this.http.put<CheckInImageSettings>(
+      this.url(`/api/events/${eventId}/attendance/${registrationId}/check-in-image`),
+      image,
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
+    );
+  }
+  removeAttendeeCheckInImage(
+    eventId: number,
+    registrationId: number,
+  ): Observable<CheckInImageSettings> {
+    return this.http.delete<CheckInImageSettings>(
+      this.url(`/api/events/${eventId}/attendance/${registrationId}/check-in-image`),
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
+    );
+  }
+  setAttendeeCheckInOverlay(
+    eventId: number,
+    registrationId: number,
+    showOverlay: boolean,
+  ): Observable<CheckInImageSettings> {
+    return this.http.put<CheckInImageSettings>(
+      this.url(`/api/events/${eventId}/attendance/${registrationId}/check-in-overlay`),
+      { showOverlay },
+      { context: new HttpContext().set(SKIP_ERROR_TOAST, true) },
+    );
   }
   // Scanner totals; polled in the background, so failures are reported inline, not as toasts.
   attendanceSummary(eventId: number): Observable<EventAttendanceSummary> {

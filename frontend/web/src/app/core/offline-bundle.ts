@@ -1,4 +1,25 @@
-import { OfflineBundle, OfflineFaceData } from './models';
+import { OfflineBundle, OfflineFaceData, OfflineReg } from './models';
+
+export function checkInImageFiles(registrations: Iterable<OfflineReg>): Set<string> {
+  const files = new Set<string>();
+  for (const reg of registrations) if (reg.checkInImageFile) files.add(reg.checkInImageFile);
+  return files;
+}
+
+export function missingCheckInImageFiles(bundle: OfflineBundle): string[] {
+  return [...checkInImageFiles(bundle.registrations)].filter(
+    (file) => !bundle.checkInImages?.[file],
+  );
+}
+
+export function cachedPresentationImages(bundle: OfflineBundle | null): Map<string, string> {
+  const images = new Map<string, string>();
+  bundle?.presentationFiles?.forEach((file, i) => {
+    const image = bundle.event.presentationImages?.[i];
+    if (image) images.set(file, image);
+  });
+  return images;
+}
 
 /**
  * Saved bundle + a bundle answer → the bundle to keep. A changes-only answer (`since` set) lists
@@ -33,13 +54,14 @@ export function mergeBundle(saved: OfflineBundle | null, answer: OfflineBundle):
   const registered = new Set([...regs.values()].map((r) => r.userId));
   for (const id of [...members.keys()]) if (!registered.has(id)) members.delete(id);
 
-  const savedSlides = new Map<string, string>();
-  saved?.presentationFiles?.forEach((file, i) => {
-    const image = saved.event.presentationImages?.[i];
-    if (image) savedSlides.set(file, image);
-  });
+  const savedSlides = cachedPresentationImages(saved);
   const presentationFiles = answer.presentationFiles ?? [];
   const keepCover = !!answer.bannerVersion && saved?.bannerVersion === answer.bannerVersion;
+  const checkInImages: Record<string, string> = {};
+  for (const file of checkInImageFiles(regs.values())) {
+    const image = saved?.checkInImages?.[file] ?? savedSlides.get(file);
+    if (image) checkInImages[file] = image;
+  }
 
   return {
     event: {
@@ -47,6 +69,11 @@ export function mergeBundle(saved: OfflineBundle | null, answer: OfflineBundle):
       bannerImage:
         answer.event.bannerImage ?? (keepCover ? (saved?.event.bannerImage ?? null) : null),
       presentationImages: presentationFiles.map((file) => savedSlides.get(file) ?? null),
+      defaultCheckInImage:
+        answer.event.defaultCheckInImageFile &&
+        answer.event.defaultCheckInImageFile === saved?.event.defaultCheckInImageFile
+          ? (saved.event.defaultCheckInImage ?? null)
+          : null,
     },
     sessions: answer.sessions,
     members: [...members.values()],
@@ -55,6 +82,7 @@ export function mergeBundle(saved: OfflineBundle | null, answer: OfflineBundle):
     generatedAt: answer.generatedAt,
     bannerVersion: answer.bannerVersion ?? null,
     presentationFiles,
+    checkInImages,
   };
 }
 

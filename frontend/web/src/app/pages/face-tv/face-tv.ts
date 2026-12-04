@@ -14,6 +14,7 @@ import {
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatIconModule } from '@angular/material/icon';
@@ -69,6 +70,7 @@ const FRAME_MIN_INTERVAL_MS = 100;
 const FRAME_TIMEOUT_MS = 10 * 1000;
 // A check-in the backend never answers ends as an error, so it can't hold up the queue.
 const CHECK_IN_TIMEOUT_MS = 10 * 1000;
+const CHECK_IN_ARTWORK_TIMEOUT_MS = 3000;
 const FRAME_STATS_SMOOTHING = 0.9;
 // Zooms of angled faces inside the camera preview, like the insets on the engine's own video.
 const MAX_ZOOMS = 4;
@@ -212,6 +214,7 @@ interface TvItem {
   name: string;
   photo: string;
   result: TvResult | null;
+  checkInImage?: string;
 }
 
 /**
@@ -274,6 +277,9 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   readonly verifyOnly = signal(false);
 
   readonly current = signal<TvItem | null>(null);
+  readonly activeArtwork = computed(() =>
+    this.cameraOn() ? (this.current()?.checkInImage ?? null) : null,
+  );
   readonly shown = computed(() => (this.current() ? [this.current()!] : []));
   readonly waiting = signal<TvItem[]>([]);
   readonly queuePreview = computed(() => this.waiting().slice(0, QUEUE_SLOTS));
@@ -358,9 +364,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   // The attendee sidebar can be closed so the stage takes the full width.
   readonly sideOpen = signal(true);
 
-  // Camera off pauses check-in (the browser releases the webcam) and shows the standby banner:
-  // the banner uploaded on this device, else the event's saved banner. Turning it back on
-  // returns to the normal check-in screen.
+  // Turning the camera off releases the webcam and leaves the presentation on screen.
   readonly cameraOn = signal(true);
   readonly cameraSwitching = signal(false);
   readonly bannerFit = signal<BannerFit>(loadBannerFit());
@@ -392,16 +396,17 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     equal: (a, b) => a.length === b.length && a.every((image, i) => image === b[i]),
   });
   private readonly standbySlides = computed(() => {
-    const custom = this.customBanner()?.image;
-    if (custom) return [custom];
     const slides = this.presentationImages().filter((image): image is string => !!image);
     if (slides.length) return slides;
-    const banner = this.eventBanner();
+    const banner = this.customBanner()?.image ?? this.eventBanner();
     return banner ? [banner] : [];
   });
-  private readonly standbyImage = computed(() => this.standbySlides()[0] ?? null);
+  readonly mp4ShowUrl = signal<string | null>(null);
+  private readonly mp4Player = viewChild<ElementRef<HTMLVideoElement>>('mp4Player');
+  private readonly hasStandbyImages = computed(() => this.standbySlides().length > 0);
   private readonly standbySlide = signal({ index: 0, previous: null as number | null });
   readonly standbyFrames = computed(() => {
+    if (this.mp4ShowUrl()) return [];
     const images = this.standbySlides();
     const { index, previous } = this.standbySlide();
     if (!images.length) return [];
@@ -425,15 +430,21 @@ export class FaceTvComponent implements OnInit, OnDestroy {
   private readonly idleDelayElapsed = signal(false);
   private readonly displayClicks = signal(0);
   readonly operatorControlsVisible = signal(false);
-  readonly bannerOnly = computed(
-    () =>
-      this.cameraOn() &&
-      !!this.standbyImage() &&
+  readonly bannerOnly = computed(() => {
+    if (!this.cameraOn()) return false;
+    if (this.mp4ShowUrl()) {
+      // Keep playing while the camera detects and a check-in is pending.
+      return !this.current()?.result && !this.operatorControlsVisible();
+    }
+    return (
+      this.hasStandbyImages() &&
       this.idleDelayElapsed() &&
       this.faceAbsent() &&
       !this.current() &&
-      this.waiting().length === 0,
-  );
+      this.waiting().length === 0
+    );
+  });
+  readonly standbyVisible = computed(() => !this.cameraOn() || this.bannerOnly());
 
   // Right-side list: every registration of the event, latest check-in first, then the rest by name.
   readonly attendees = signal<AttendeeDto[]>([]);
@@ -457,10 +468,12 @@ export class FaceTvComponent implements OnInit, OnDestroy {
       })),
   );
 
-  // How the spotlight presents the backend's answer. The tone picks the full-screen colour:
-  // green for a new check-in, amber for already in / not confirmed, yellow for a face that isn't
-  // registered, grey outside the check-in window, red otherwise. Member details (chips, event)
-  // only show for valid / already.
+  private readonly defaultCheckInImage = signal<string | null>(null);
+  readonly spotlightBackground = computed(() =>
+    this.current() ? this.defaultCheckInImage() : null,
+  );
+
+  // The check-in result drives the spotlight text and the fallback background colour.
   readonly spotlight = computed(() => {
     const item = this.current();
     if (!item) return null;
@@ -588,11 +601,28 @@ export class FaceTvComponent implements OnInit, OnDestroy {
 
   constructor() {
     this.matcher.selectEvent(this.eventId);
+    effect(() => {
+      const video = this.mp4Player()?.nativeElement;
+      if (!video) return;
+      if (this.standbyVisible()) {
+        void video.play().catch((error: unknown) => {
+          if (
+            this.standbyVisible() &&
+            this.mp4Player()?.nativeElement === video &&
+            !(error instanceof DOMException && error.name === 'AbortError')
+          )
+            this.dismissMp4Show();
+        });
+      } else {
+        video.pause();
+      }
+    });
     effect((onCleanup) => {
-      const standby = !this.cameraOn() || this.bannerOnly();
+      const standby = this.standbyVisible();
+      const mp4 = this.mp4ShowUrl();
       const slides = this.standbySlides();
       this.standbySlide.set({ index: 0, previous: null });
-      if (!standby || slides.length < 2) return;
+      if (!standby || mp4 || slides.length < 2) return;
 
       let cancelled = false;
       let index = 0;
@@ -617,7 +647,11 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     effect((onCleanup) => {
       this.displayClicks();
       this.idleDelayElapsed.set(false);
-      if (!this.cameraOn() || !this.standbyImage() || !this.faceAbsent()) return;
+      if (!this.cameraOn()) return;
+      const canHideControls = this.mp4ShowUrl()
+        ? this.operatorControlsVisible()
+        : this.hasStandbyImages() && this.faceAbsent();
+      if (!canHideControls) return;
 
       const timer = setTimeout(() => {
         this.idleDelayElapsed.set(true);
@@ -679,6 +713,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     this.loadGallery();
     this.loadAttendees();
     this.loadCustomBanner();
+    void this.loadMp4Show();
     this.poll();
     this.timers.push(
       setInterval(() => this.poll(), POLL_MS),
@@ -718,11 +753,13 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     this.eventWelcome.set(b.event.welcomeMessage);
     this.verifyOnly.set(!!b.event.verifyOnly);
     this.eventBanner.set(b.event.bannerImage);
+    this.defaultCheckInImage.set(b.event.defaultCheckInImage ?? null);
     this.presentationImages.set(b.event.presentationImages ?? []);
   }
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.dismissMp4Show();
     this.timers.forEach(clearInterval);
     if (this.showTimer) clearTimeout(this.showTimer);
     if (this.cameraRetry) clearTimeout(this.cameraRetry);
@@ -876,7 +913,8 @@ export class FaceTvComponent implements OnInit, OnDestroy {
       const video = this.cameraVideo?.nativeElement;
       if (
         !this.usePresenceDetector() ||
-        !this.standbyImage() ||
+        this.mp4ShowUrl() ||
+        !this.hasStandbyImages() ||
         !video?.videoWidth ||
         video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
       ) {
@@ -1220,6 +1258,11 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     }
   }
 
+  private async loadDefaultCheckInImage(file: string): Promise<void> {
+    const image = await this.offline.presentationImage(file).catch(() => null);
+    if (!this.destroyed && !this.bundle) this.defaultCheckInImage.set(image);
+  }
+
   private loadEvent(): void {
     this.api.getEvent(this.eventId).subscribe({
       next: async (e) => {
@@ -1227,6 +1270,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
         this.eventWelcome.set(e.welcomeMessage);
         this.verifyOnly.set(e.verifyOnly);
         this.eventBanner.set(e.bannerImage);
+        if (e.defaultCheckInImageFile) void this.loadDefaultCheckInImage(e.defaultCheckInImageFile);
         const images: string[] = [];
         try {
           for (const file of e.presentationFiles ?? [])
@@ -1393,6 +1437,19 @@ export class FaceTvComponent implements OnInit, OnDestroy {
       localStorage.setItem(BANNER_FIT_KEY, fit);
     } catch {
       /* storage unavailable — keep the in-memory choice */
+    }
+  }
+
+  private async loadMp4Show(): Promise<void> {
+    const show = await this.tvBanners.loadMp4(this.eventId).catch(() => null);
+    if (show && !this.destroyed) this.mp4ShowUrl.set(URL.createObjectURL(show.video));
+  }
+
+  dismissMp4Show(): void {
+    const url = this.mp4ShowUrl();
+    if (url) {
+      this.mp4ShowUrl.set(null);
+      URL.revokeObjectURL(url);
     }
   }
 
@@ -1576,6 +1633,8 @@ export class FaceTvComponent implements OnInit, OnDestroy {
           'Could not record this check-in. Please see the registration desk.',
         );
     }
+    const checkInImage = await this.resolveCheckInImage(result);
+    if (this.destroyed) return;
     const answered = (item: TvItem): TvItem =>
       item.sequence === checkIn.sequence
         ? {
@@ -1583,6 +1642,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
             result,
             name: result.fullName || item.name,
             photo: item.photo || result.photoUrl || '',
+            checkInImage,
           }
         : item;
     this.waiting.update((list) => list.map(answered));
@@ -1591,6 +1651,20 @@ export class FaceTvComponent implements OnInit, OnDestroy {
       this.current.set(answered(current));
       this.startDisplayTimer();
     }
+  }
+
+  private async resolveCheckInImage(result: TvResult): Promise<string | undefined> {
+    const file = result.checkInImageFile;
+    const status = result.status;
+    if (!file || (status !== 'valid' && status !== 'already' && status !== 'verified')) return;
+
+    let image = this.bundle?.checkInImages?.[file];
+    if (!image && !this.offline.preferBundle()) {
+      image = await this.offline
+        .presentationImage(file, CHECK_IN_ARTWORK_TIMEOUT_MS)
+        .catch(() => undefined);
+    }
+    return image && (await this.prepareSlide(image)) ? image : undefined;
   }
 
   // The check-in from the saved bundle, queued for sync; null when nothing is saved.
@@ -1615,7 +1689,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     if (personId.startsWith('u'))
       return this.api.checkInUser(this.eventId, Number(personId.slice(1)));
     // "g{token}": a guest registration's face; "q{token}": a QR pass the camera read.
-    return this.api.checkIn(personId.slice(1));
+    return this.api.checkIn(personId.slice(1), { eventId: this.eventId });
   }
 
   private showNext(): void {

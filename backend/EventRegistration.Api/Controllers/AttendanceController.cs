@@ -18,14 +18,17 @@ public class AttendanceController : ControllerBase
     private readonly NotificationService _notify;
     private readonly AttendeeQuery _attendees;
     private readonly AttendanceSummaryService _summary;
+    private readonly PresentationFileStore _presentationFiles;
+
     public AttendanceController(AppDbContext db, PassService pass, NotificationService notify, AttendeeQuery attendees,
-        AttendanceSummaryService summary)
+        AttendanceSummaryService summary, PresentationFileStore presentationFiles)
     {
         _db = db;
         _pass = pass;
         _notify = notify;
         _attendees = attendees;
         _summary = summary;
+        _presentationFiles = presentationFiles;
     }
 
     [HttpGet]
@@ -40,6 +43,89 @@ public class AttendanceController : ControllerBase
     {
         if (!await _db.Events.AnyAsync(e => e.Id == eventId)) return NotFound();
         return Ok(await _summary.GetAsync(eventId));
+    }
+
+    [HttpPost("check-in-images/selection")]
+    [Authorize(Roles = Roles.Admin + "," + Roles.SuperAdmin)]
+    public async Task<ActionResult<List<CheckInImageAttendeeDto>>> CheckInImageSelection(
+        int eventId, CheckInImageSelectionRequest request)
+    {
+        var ids = request.RegistrationIds ?? [];
+        var rows = await _db.Registrations
+            .Where(r => r.EventId == eventId && ids.Contains(r.Id))
+            .Select(r => new
+            {
+                r.Id,
+                r.UserId,
+                r.GuestSenateNo,
+                r.CheckInImageFile,
+                r.ShowOverlay,
+                Name = r.User != null ? r.User.FullName : r.GuestFullName ?? "Guest",
+                Photo = r.User != null ? r.User.PhotoUrl : r.GuestPhoto,
+            })
+            .OrderBy(r => r.Name).ThenBy(r => r.Id)
+            .ToListAsync();
+        return Ok(rows.DistinctBy(r => RegistrationParticipants.IdentityOf(r.Id, r.UserId, r.GuestSenateNo))
+            .Select(r => new CheckInImageAttendeeDto(r.Id, r.Name, r.Photo, r.CheckInImageFile, r.ShowOverlay))
+            .ToList());
+    }
+
+    [HttpPut("{registrationId:int}/check-in-image")]
+    [Authorize(Roles = Roles.Admin + "," + Roles.SuperAdmin)]
+    public async Task<ActionResult<CheckInImageSettingsDto>> SetCheckInImage(
+        int eventId, int registrationId, CancellationToken cancellationToken)
+    {
+        var reg = await FindActiveRegistration(eventId, registrationId);
+        if (reg is null) return NotFound();
+
+        var file = await _presentationFiles.SaveAsync(Request.Body, cancellationToken);
+        if (file is null) return BadRequest(new { message = "Choose a supported image or GIF." });
+        return await UpdateCheckInImageAsync(reg, file, null);
+    }
+
+    [HttpDelete("{registrationId:int}/check-in-image")]
+    [Authorize(Roles = Roles.Admin + "," + Roles.SuperAdmin)]
+    public async Task<ActionResult<CheckInImageSettingsDto>> RemoveCheckInImage(int eventId, int registrationId)
+    {
+        var reg = await FindActiveRegistration(eventId, registrationId);
+        if (reg is null) return NotFound();
+        return await UpdateCheckInImageAsync(reg, null, null);
+    }
+
+    [HttpPut("{registrationId:int}/check-in-overlay")]
+    [Authorize(Roles = Roles.Admin + "," + Roles.SuperAdmin)]
+    public async Task<ActionResult<CheckInImageSettingsDto>> SetCheckInOverlay(
+        int eventId, int registrationId, UpdateCheckInOverlayRequest request)
+    {
+        if (request.ShowOverlay is null)
+            return BadRequest(new { message = "Choose whether to show check-in details." });
+
+        var reg = await FindActiveRegistration(eventId, registrationId);
+        if (reg is null) return NotFound();
+        return await UpdateCheckInImageAsync(reg, null, request.ShowOverlay);
+    }
+
+    private Task<Registration?> FindActiveRegistration(int eventId, int registrationId) =>
+        _db.Registrations.AsNoTracking().SingleOrDefaultAsync(r => r.Id == registrationId && r.EventId == eventId);
+
+    private async Task<ActionResult<CheckInImageSettingsDto>> UpdateCheckInImageAsync(
+        Registration selected, string? file, bool? showOverlay)
+    {
+        var rows = await _db.Registrations
+            .ForParticipant(selected.EventId, selected.UserId, selected.GuestSenateNo, selected.Id)
+            .ToListAsync();
+        var reg = rows.Find(r => r.Id == selected.Id);
+        if (reg is null) return NotFound();
+
+        foreach (var row in rows)
+        {
+            if (showOverlay is bool overlay) row.ShowOverlay = overlay;
+            else row.CheckInImageFile = file;
+        }
+
+        await _db.SaveChangesAsync();
+        await _notify.AttendeesChangedAsync(reg.EventId, rows.Select(r => r.Id));
+        return new CheckInImageSettingsDto(reg.CheckInImageFile, reg.ShowOverlay);
     }
 
     // ---- Delete attendee (admin): soft delete — the pass stops working, history is retained ----

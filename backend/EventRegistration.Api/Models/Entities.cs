@@ -198,6 +198,7 @@ public class Event
     // Optional banner image stored as a data URL (data:image/...;base64,...).
     public string? BannerImage { get; set; }
     public string? PresentationFilesJson { get; set; }
+    [MaxLength(69)] public string? DefaultCheckInImageFile { get; set; }
     [MaxLength(5)] public string? TvBannerTransition { get; set; }
     // Optional custom greeting shown on the scanner TV welcome screen (falls back to "Welcome").
     [MaxLength(200)] public string? WelcomeMessage { get; set; }
@@ -392,6 +393,9 @@ public class Registration
     // Optional display picture (a data URL) uploaded by a GUEST during public registration, shown
     // to staff on the check-in screen to confirm identity. Account registrations use User.PhotoUrl.
     public string? GuestPhoto { get; set; }
+
+    [MaxLength(69)] public string? CheckInImageFile { get; set; }
+    public bool ShowOverlay { get; set; } = true;
 
     // Convenience accessors that fall back to the guest fields. Require User to be
     // Include()'d when the registration is account-based.

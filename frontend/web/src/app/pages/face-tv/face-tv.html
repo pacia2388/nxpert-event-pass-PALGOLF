@@ -1,12 +1,15 @@
+@let artwork = activeArtwork();
 <div
   class="layout"
   [class.side-closed]="!sideOpen()"
   [class.operator-controls-visible]="operatorControlsVisible()"
-  [inert]="bannerOnly()"
+  [inert]="bannerOnly() || !!artwork"
   (pointerdown)="revealDisplay()"
 >
-  <!-- The event banner fills the whole screen: behind the idle stage and the glass attendee panel. -->
-  @if (eventBanner(); as banner) {
+  @let checkInBackground = spotlightBackground();
+  @if (checkInBackground) {
+    <img class="spotlight-background" [src]="checkInBackground" alt="" />
+  } @else if (eventBanner(); as banner) {
     @if (bannerFit() === 'contain') {
       <img class="stage-backdrop backdrop-blur" [src]="banner" alt="" />
     }
@@ -16,7 +19,11 @@
     <!-- One entry, keyed by sequence: each person gets a fresh view, so the animations restart. -->
     @for (item of shown(); track item.sequence) {
       @let view = spotlight()!;
-      <section [class]="'spotlight tone-' + view.tone" aria-live="assertive">
+      <section
+        [class]="'spotlight tone-' + view.tone"
+        [class.has-background]="!!checkInBackground"
+        aria-live="assertive"
+      >
         @if (item.photo) {
           <img class="spotlight-photo" [src]="item.photo" [alt]="'Photo of ' + item.name" />
         } @else {
@@ -222,7 +229,7 @@
         type="button"
         (click)="setCamera(false)"
         [disabled]="cameraSwitching()"
-        title="Pause check-in and show the standby banner"
+        title="Pause check-in and show the standby display"
       >
         Turn camera off
       </button>
@@ -271,34 +278,65 @@
   }
 </div>
 
-<!-- Idle scanning and camera-off standby share the same full-screen banner. -->
-@if (!cameraOn() || bannerOnly()) {
-  <section class="standby banner-fade" aria-label="Standby display">
-    @for (frame of standbyFrames(); track frame.index) {
-      <div
-        [class]="'standby-frame ' + frame.phase"
-        [attr.aria-hidden]="frame.phase === 'outgoing' ? 'true' : null"
-      >
-        @if (bannerFit() === 'contain') {
-          <img class="standby-image backdrop-blur" [src]="frame.image" alt="" />
-        }
-        <img
-          [class]="'standby-image fit-' + bannerFit()"
-          [src]="frame.image"
-          [alt]="customBanner()?.name || eventTitle() + ' banner'"
-        />
+@if (artwork && current(); as attendee) {
+  <section
+    class="participant-artwork"
+    [class.artwork-only]="attendee.result?.showOverlay === false"
+    aria-live="polite"
+  >
+    <img [src]="artwork" [alt]="'Check-in artwork for ' + attendee.name" />
+    @if (attendee.result?.showOverlay !== false) {
+      <div class="artwork-details">
+        <h1>{{ attendee.name }}</h1>
+        <p>{{ spotlight()?.badge }}</p>
       </div>
-    } @empty {
-      <div class="idle standby-idle">
-        <p class="kicker">{{ eventWelcome() || 'Welcome to' }}</p>
-        @if (eventTitle()) {
-          <h1 class="idle-event">{{ eventTitle() }}</h1>
-        }
-        <h2>Check-in is paused</h2>
-        <p class="idle-hint">
-          Upload a banner to show here, or turn the camera on to resume check-in.
-        </p>
-      </div>
+    }
+  </section>
+}
+
+<!-- Keep the video mounted between standby periods so it can resume in place. -->
+@let mp4 = mp4ShowUrl();
+@if (standbyVisible() || mp4) {
+  <section class="standby banner-fade" aria-label="Standby display" [hidden]="!standbyVisible()">
+    @if (mp4) {
+      <video
+        #mp4Player
+        class="standby-video"
+        [src]="mp4"
+        [muted]="true"
+        loop
+        playsinline
+        preload="metadata"
+        aria-label="MP4 Show"
+        (error)="dismissMp4Show()"
+      ></video>
+    } @else {
+      @for (frame of standbyFrames(); track frame.index) {
+        <div
+          [class]="'standby-frame ' + frame.phase"
+          [attr.aria-hidden]="frame.phase === 'outgoing' ? 'true' : null"
+        >
+          @if (bannerFit() === 'contain') {
+            <img class="standby-image backdrop-blur" [src]="frame.image" alt="" />
+          }
+          <img
+            [class]="'standby-image fit-' + bannerFit()"
+            [src]="frame.image"
+            [alt]="customBanner()?.name || eventTitle() + ' banner'"
+          />
+        </div>
+      } @empty {
+        <div class="idle standby-idle">
+          <p class="kicker">{{ eventWelcome() || 'Welcome to' }}</p>
+          @if (eventTitle()) {
+            <h1 class="idle-event">{{ eventTitle() }}</h1>
+          }
+          <h2>Check-in is paused</h2>
+          <p class="idle-hint">
+            Upload a banner to show here, or turn the camera on to resume check-in.
+          </p>
+        </div>
+      }
     }
 
     @if (bannerOnly()) {
@@ -324,44 +362,46 @@
           [title]="net().label"
           >{{ net().icon }}</mat-icon
         >
-        <div class="mode-switch" role="group" aria-label="Banner display">
-          @for (f of bannerFits; track f.value) {
-            <button
-              type="button"
-              [class.active]="bannerFit() === f.value"
-              [title]="f.hint"
-              [attr.aria-pressed]="bannerFit() === f.value"
-              (click)="setBannerFit(f.value)"
-            >
-              {{ f.label }}
-            </button>
-          }
-        </div>
-        <button
-          type="button"
-          [disabled]="!canEditBanner()"
-          (click)="bannerInput.click()"
-          title="PNG, JPEG or WebP up to 10 MB — saved on this device for this event"
-        >
-          {{ bannerBusy() ? 'Preparing…' : customBanner() ? 'Replace banner' : 'Upload banner' }}
-        </button>
-        @if (customBanner()) {
+        @if (!mp4) {
+          <div class="mode-switch" role="group" aria-label="Banner display">
+            @for (f of bannerFits; track f.value) {
+              <button
+                type="button"
+                [class.active]="bannerFit() === f.value"
+                [title]="f.hint"
+                [attr.aria-pressed]="bannerFit() === f.value"
+                (click)="setBannerFit(f.value)"
+              >
+                {{ f.label }}
+              </button>
+            }
+          </div>
           <button
             type="button"
             [disabled]="!canEditBanner()"
-            (click)="removeBanner()"
-            title="Use the event presentation or banner"
+            (click)="bannerInput.click()"
+            title="PNG, JPEG or WebP up to 10 MB — saved on this device for this event"
           >
-            Remove banner
+            {{ bannerBusy() ? 'Preparing…' : customBanner() ? 'Replace banner' : 'Upload banner' }}
           </button>
+          @if (customBanner()) {
+            <button
+              type="button"
+              [disabled]="!canEditBanner()"
+              (click)="removeBanner()"
+              title="Use the event banner as the fallback"
+            >
+              Remove banner
+            </button>
+          }
+          <input
+            #bannerInput
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            (change)="uploadBanner($event)"
+          />
         }
-        <input
-          #bannerInput
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          hidden
-          (change)="uploadBanner($event)"
-        />
         <button
           type="button"
           class="primary"
