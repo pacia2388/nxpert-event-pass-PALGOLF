@@ -865,6 +865,11 @@ export type MailKind = 'Reminder' | 'Announcement' | 'Follow-up';
 export type MailChannel = 'Email' | 'Viber' | 'Both';
 export type MailSendStatus = 'Scheduled' | 'Sending' | 'Sent' | 'Queued' | 'Failed';
 
+export interface MailPlanRecipientDto {
+  address: string;
+  fullName: string | null;
+}
+
 export interface MailPlanSendDto {
   id: number;
   sendAt: string;

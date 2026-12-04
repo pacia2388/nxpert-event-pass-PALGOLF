@@ -126,6 +126,7 @@ public class MailPlanEventName
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
+public record MailPlanRecipientDto(string Address, string? FullName);
 public record MailPlanSendInput(int? Id, DateTimeOffset SendAt, string? Subject, string? BodyHtml);
 public record MailPlanRequest(string? Kind, string? EventName, string? Channel, bool Draft,
     List<string>? GroupIds, List<string>? Emails, List<MailPlanSendInput>? Sends, string? Version,

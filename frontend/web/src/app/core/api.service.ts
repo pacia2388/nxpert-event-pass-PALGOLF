@@ -76,6 +76,7 @@ import {
   InboxMailDto,
   MailPlanDto,
   MailPlanOptions,
+  MailPlanRecipientDto,
   MailPlanSaveRequest,
   MailPlanSendDto,
   MailLimits,
@@ -491,8 +492,11 @@ export class ApiService {
   mailPlanSendBody(sendId: number): Observable<{ bodyHtml: string }> {
     return this.http.get<{ bodyHtml: string }>(this.url(`/api/mail-plans/sends/${sendId}/body`));
   }
-  mailPlanSendRecipients(sendId: number, channel: 'email' | 'viber'): Observable<string[]> {
-    return this.http.get<string[]>(
+  mailPlanSendRecipients(
+    sendId: number,
+    channel: 'email' | 'viber',
+  ): Observable<MailPlanRecipientDto[]> {
+    return this.http.get<MailPlanRecipientDto[]>(
       this.url(`/api/mail-plans/sends/${sendId}/recipients/${channel}`),
     );
   }

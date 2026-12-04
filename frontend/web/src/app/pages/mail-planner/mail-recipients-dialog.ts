@@ -28,7 +28,12 @@ export interface MailRecipientsDialogData {
       } @else if (recipients.length) {
         <ul class="recipient-list">
           @for (recipient of recipients; track $index) {
-            <li>{{ recipient }}</li>
+            <li>
+              {{ recipient.address }}
+              @if (recipient.fullName) {
+                <span> — {{ recipient.fullName }}</span>
+              }
+            </li>
           }
         </ul>
       } @else {

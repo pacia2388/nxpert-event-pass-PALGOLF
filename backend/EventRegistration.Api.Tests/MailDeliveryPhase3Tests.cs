@@ -339,6 +339,9 @@ public class MailDeliveryPhase3Tests(ApiFixture api)
         var email = ApiFixture.NewEmail();
         var cc = ApiFixture.NewEmail();
         const string phone = "+639171234567";
+        const string userPhone = "+639171234568";
+        var (eventId, slug, _) = await api.CreateEventAsync(admin);
+        await api.RegisterGuestAsync(eventId, slug, email, phone, "Viber");
         var now = DateTimeOffset.UtcNow;
         var send = new MailPlanSend
         {
@@ -346,12 +349,13 @@ public class MailDeliveryPhase3Tests(ApiFixture api)
             Status = MailSendStatus.Sent,
             SentAt = now,
             DispatchedAt = now,
-            RecipientCount = 3,
+            RecipientCount = 4,
             Deliveries =
             [
                 new() { Email = email, EmailSentAt = now, Phone = phone, ViberSentAt = now },
                 new() { Email = cc, EmailSentAt = now, IsCc = true },
-                new() { Email = user.Email, Phone = "+639171234568", MobileAttemptedAt = now },
+                new() { Email = user.Email, UserId = user.Id, EmailSentAt = now, Phone = userPhone, ViberSentAt = now },
+                new() { Email = ApiFixture.NewEmail(), Phone = "+639171234569", MobileAttemptedAt = now },
             ],
         };
         using (var scope = api.Services.CreateScope())
@@ -370,13 +374,20 @@ public class MailDeliveryPhase3Tests(ApiFixture api)
         var plans = await admin.GetFromJsonAsync<JsonElement>("/api/mail-plans", ct);
         var summary = plans.EnumerateArray().Single(p => p.GetProperty("id").GetInt32() == send.PlanId)
             .GetProperty("sends")[0];
-        Assert.Equal(2, summary.GetProperty("emailSentCount").GetInt32());
-        Assert.Equal(1, summary.GetProperty("viberSentCount").GetInt32());
+        Assert.Equal(3, summary.GetProperty("emailSentCount").GetInt32());
+        Assert.Equal(2, summary.GetProperty("viberSentCount").GetInt32());
 
         var recipientsUrl = $"/api/mail-plans/sends/{send.Id}/recipients";
-        Assert.Equal(new[] { email, cc }.Order(),
-            await admin.GetFromJsonAsync<string[]>($"{recipientsUrl}/email", ct));
-        Assert.Equal(new[] { phone }, await admin.GetFromJsonAsync<string[]>($"{recipientsUrl}/viber", ct));
+        var emailRecipients = new MailPlanRecipientDto[]
+        {
+            new(email, "Mia Santos"),
+            new(cc, null),
+            new(user.Email, "Test User"),
+        };
+        Assert.Equal(emailRecipients.OrderBy(r => r.Address),
+            await admin.GetFromJsonAsync<MailPlanRecipientDto[]>($"{recipientsUrl}/email", ct));
+        Assert.Equal(new MailPlanRecipientDto[] { new(phone, "Mia Santos"), new(userPhone, "Test User") },
+            await admin.GetFromJsonAsync<MailPlanRecipientDto[]>($"{recipientsUrl}/viber", ct));
         Assert.Equal(HttpStatusCode.Forbidden, (await participant.GetAsync($"{recipientsUrl}/email", ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"{recipientsUrl}/viber", ct)).StatusCode);
     }
