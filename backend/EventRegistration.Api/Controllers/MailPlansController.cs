@@ -128,15 +128,15 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
             : deliveries.Where(d => d.ViberSentAt != null && d.Phone != null);
 
         var recipients = await deliveries.Select(d => new
-            {
-                Address = isEmail ? d.Email : d.Phone!,
-                FullName = d.UserId != null
+        {
+            Address = isEmail ? d.Email : d.Phone!,
+            FullName = d.UserId != null
                     ? db.Users.Where(u => u.Id == d.UserId).Select(u => u.FullName).FirstOrDefault()
                     : db.Registrations.Where(r => r.UserId == null && r.GuestEmail == d.Email &&
                             (isEmail || (r.GuestPhone != null && r.GuestPhone.Trim() == d.Phone)))
                         .OrderByDescending(r => r.RegisteredAt).ThenByDescending(r => r.Id)
                         .Select(r => r.GuestFullName).FirstOrDefault(),
-            })
+        })
             .OrderBy(r => r.Address).ToListAsync(ct);
         return Ok(recipients.Select(r => new MailPlanRecipientDto(r.Address,
             string.IsNullOrWhiteSpace(r.FullName) ? null : r.FullName.Trim())));
