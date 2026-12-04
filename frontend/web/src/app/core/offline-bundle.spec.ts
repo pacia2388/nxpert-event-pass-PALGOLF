@@ -132,6 +132,40 @@ describe('local bundle refresh', () => {
     expect(missingPhotoKeys(merged)).toEqual([]);
   });
 
+  it('keeps presentation files cached across reorder, removal, export, and transition edits', () => {
+    const saved = bundle({
+      bannerVersion: 'cover',
+      presentationFiles: ['old.gif', 'b.png', 'c.jpg'],
+    });
+    saved.event.bannerImage = 'data:cover';
+    saved.event.presentationImages = ['data:old', 'data:b', 'data:c'];
+    saved.event.tvBannerTransition = 'Fade';
+    const answer = bundle({
+      bannerVersion: 'cover',
+      presentationFiles: ['c.jpg', 'b.png', 'new.gif'],
+    });
+    answer.event.tvBannerTransition = 'Slide';
+
+    const merged = mergeBundle(saved, answer);
+    expect(merged.event.bannerImage).toBe('data:cover');
+    expect(merged.event.tvBannerTransition).toBe('Slide');
+    expect(missingPhotoKeys(merged)).toEqual([]);
+    expect(merged.event.presentationImages).toEqual(['data:c', 'data:b', null]);
+
+    merged.event.presentationImages![2] = 'data:image/gif;base64,animated';
+    const file = JSON.stringify({ format: 'nxdata', version: 1, bundle: merged });
+    expect(parseEventDataFile(file, 1).event).toEqual(merged.event);
+    const transitionOnly = bundle({
+      bannerVersion: 'cover',
+      presentationFiles: ['c.jpg', 'b.png', 'new.gif'],
+    });
+    transitionOnly.event.tvBannerTransition = 'None';
+    const refreshed = mergeBundle(merged, transitionOnly);
+    expect(refreshed.event.tvBannerTransition).toBe('None');
+    expect(refreshed.event.presentationImages).toEqual(merged.event.presentationImages);
+    expect(missingPhotoKeys(refreshed)).toEqual([]);
+  });
+
   it('drops a member whose last registration is gone', () => {
     const saved = bundle({
       members: [

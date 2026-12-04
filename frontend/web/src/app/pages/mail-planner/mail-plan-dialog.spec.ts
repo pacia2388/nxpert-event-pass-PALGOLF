@@ -1,3 +1,5 @@
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { MatButtonToggleHarness } from '@angular/material/button-toggle/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -10,7 +12,7 @@ import { MailAttachmentsComponent } from '../../shared/mail-attachments/mail-att
 import { MailPlanDialogComponent, MailPlanDialogData } from './mail-plan-dialog';
 
 // The attachment panel only exists on the days step; a plan is saved from the last step.
-describe('Mail plan dialog attachments', () => {
+describe('Mail plan dialog', () => {
   let fixture: ComponentFixture<MailPlanDialogComponent>;
   let api: { createMailPlan: ReturnType<typeof vi.fn>; getMailLimits: ReturnType<typeof vi.fn> };
 
@@ -44,6 +46,47 @@ describe('Mail plan dialog attachments', () => {
     });
     fixture = TestBed.createComponent(MailPlanDialogComponent);
   });
+
+  it.each(['Viber', 'Both'])(
+    'applies the mobile body limit when switching to %s',
+    async (channel) => {
+      const dialog = fixture.componentInstance;
+      const entry = {
+        uid: 1,
+        id: null,
+        date: data.defaultDay,
+        time: '09:00',
+        subject: 'Hi',
+        body: 'a'.repeat(1001),
+      };
+      dialog.entries.set([entry]);
+
+      const loader = TestbedHarnessEnvironment.loader(fixture);
+      const counter = () =>
+        fixture.debugElement.query(By.css('.counter')).nativeElement as HTMLElement;
+
+      dialog.next();
+      fixture.detectChanges();
+      expect(counter().textContent?.trim()).toBe('1001 / 20000');
+
+      dialog.back();
+      const toggle = await loader.getHarness(
+        MatButtonToggleHarness.with({ text: new RegExp(channel) }),
+      );
+      await toggle.check();
+      dialog.next();
+      fixture.detectChanges();
+
+      expect(counter().textContent?.trim()).toBe('1001 / 1000');
+      expect(counter().classList.contains('over')).toBe(true);
+      dialog.next();
+      expect(dialog.step()).toBe(1);
+
+      dialog.entries.set([{ ...entry, body: 'a'.repeat(1000) }]);
+      dialog.next();
+      expect(dialog.step()).toBe(2);
+    },
+  );
 
   it('keeps a picked attachment when the plan is saved from the last step', () => {
     const dialog = fixture.componentInstance;

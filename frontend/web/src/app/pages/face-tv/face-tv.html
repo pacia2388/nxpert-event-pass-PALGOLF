@@ -1,4 +1,10 @@
-<div class="layout" [class.side-closed]="!sideOpen()">
+<div
+  class="layout"
+  [class.side-closed]="!sideOpen()"
+  [class.operator-controls-visible]="operatorControlsVisible()"
+  [inert]="bannerOnly()"
+  (pointerdown)="revealDisplay()"
+>
   <!-- The event banner fills the whole screen: behind the idle stage and the glass attendee panel. -->
   @if (eventBanner(); as banner) {
     @if (bannerFit() === 'contain') {
@@ -265,19 +271,24 @@
   }
 </div>
 
-<!-- Camera off: the standby banner over the whole screen; the buttons float on top of it. -->
-@if (!cameraOn()) {
-  <section class="standby" aria-label="Standby display">
-    @if (standbyImage(); as image) {
-      @if (bannerFit() === 'contain') {
-        <img class="standby-image backdrop-blur" [src]="image" alt="" />
-      }
-      <img
-        [class]="'standby-image fit-' + bannerFit()"
-        [src]="image"
-        [alt]="customBanner()?.name || eventTitle() + ' banner'"
-      />
-    } @else {
+<!-- Idle scanning and camera-off standby share the same full-screen banner. -->
+@if (!cameraOn() || bannerOnly()) {
+  <section class="standby banner-fade" aria-label="Standby display">
+    @for (frame of standbyFrames(); track frame.index) {
+      <div
+        [class]="'standby-frame ' + frame.phase"
+        [attr.aria-hidden]="frame.phase === 'outgoing' ? 'true' : null"
+      >
+        @if (bannerFit() === 'contain') {
+          <img class="standby-image backdrop-blur" [src]="frame.image" alt="" />
+        }
+        <img
+          [class]="'standby-image fit-' + bannerFit()"
+          [src]="frame.image"
+          [alt]="customBanner()?.name || eventTitle() + ' banner'"
+        />
+      </div>
+    } @empty {
       <div class="idle standby-idle">
         <p class="kicker">{{ eventWelcome() || 'Welcome to' }}</p>
         @if (eventTitle()) {
@@ -290,70 +301,79 @@
       </div>
     }
 
-    <div class="stage-status">
-      @if (bannerNotice()) {
-        <p class="stage-problem" role="status">{{ bannerNotice() }}</p>
-      }
-    </div>
-
-    <div class="stage-actions">
-      <mat-icon
-        class="net-status"
-        [class]="'net-status ' + net().state"
-        role="img"
-        [attr.aria-label]="net().label"
-        [title]="net().label"
-        >{{ net().icon }}</mat-icon
-      >
-      <div class="mode-switch" role="group" aria-label="Banner display">
-        @for (f of bannerFits; track f.value) {
-          <button
-            type="button"
-            [class.active]="bannerFit() === f.value"
-            [title]="f.hint"
-            [attr.aria-pressed]="bannerFit() === f.value"
-            (click)="setBannerFit(f.value)"
-          >
-            {{ f.label }}
-          </button>
-        }
-      </div>
+    @if (bannerOnly()) {
       <button
         type="button"
-        [disabled]="!canEditBanner()"
-        (click)="bannerInput.click()"
-        title="PNG, JPEG or WebP up to 10 MB — saved on this device for this event"
-      >
-        {{ bannerBusy() ? 'Preparing…' : customBanner() ? 'Replace banner' : 'Upload banner' }}
-      </button>
-      @if (customBanner()) {
+        class="reveal-display"
+        aria-label="Show camera preview and controls"
+        (click)="revealDisplay()"
+      ></button>
+    } @else {
+      <div class="stage-status">
+        @if (bannerNotice()) {
+          <p class="stage-problem" role="status">{{ bannerNotice() }}</p>
+        }
+      </div>
+
+      <div class="stage-actions">
+        <mat-icon
+          class="net-status"
+          [class]="'net-status ' + net().state"
+          role="img"
+          [attr.aria-label]="net().label"
+          [title]="net().label"
+          >{{ net().icon }}</mat-icon
+        >
+        <div class="mode-switch" role="group" aria-label="Banner display">
+          @for (f of bannerFits; track f.value) {
+            <button
+              type="button"
+              [class.active]="bannerFit() === f.value"
+              [title]="f.hint"
+              [attr.aria-pressed]="bannerFit() === f.value"
+              (click)="setBannerFit(f.value)"
+            >
+              {{ f.label }}
+            </button>
+          }
+        </div>
         <button
           type="button"
           [disabled]="!canEditBanner()"
-          (click)="removeBanner()"
-          title="Go back to the event's banner"
+          (click)="bannerInput.click()"
+          title="PNG, JPEG or WebP up to 10 MB — saved on this device for this event"
         >
-          Remove banner
+          {{ bannerBusy() ? 'Preparing…' : customBanner() ? 'Replace banner' : 'Upload banner' }}
         </button>
-      }
-      <input
-        #bannerInput
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        hidden
-        (change)="uploadBanner($event)"
-      />
-      <button
-        type="button"
-        class="primary"
-        (click)="setCamera(true)"
-        [disabled]="cameraSwitching()"
-        title="Resume check-in"
-      >
-        Turn camera on
-      </button>
-      <button type="button" (click)="toggleFullscreen()">Fullscreen</button>
-      <button type="button" (click)="exit()" [disabled]="exiting()">Exit</button>
-    </div>
+        @if (customBanner()) {
+          <button
+            type="button"
+            [disabled]="!canEditBanner()"
+            (click)="removeBanner()"
+            title="Use the event presentation or banner"
+          >
+            Remove banner
+          </button>
+        }
+        <input
+          #bannerInput
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          hidden
+          (change)="uploadBanner($event)"
+        />
+        <button
+          type="button"
+          class="primary"
+          (click)="setCamera(true)"
+          [disabled]="cameraSwitching()"
+          title="Resume check-in"
+        >
+          Turn camera on
+        </button>
+        <button type="button" (click)="toggleFullscreen()">Fullscreen</button>
+        <button type="button" (click)="exit()" [disabled]="exiting()">Exit</button>
+      </div>
+    }
   </section>
 }

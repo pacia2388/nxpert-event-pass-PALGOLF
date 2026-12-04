@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     angled_face_threshold_degrees: float = 15.0
     zoom_size_pixels: int = 256
 
-    # QR pass and photo repeats use a cooldown measured from the last sighting.
+    # Photo repeats use a cooldown measured from the last sighting.
     check_in_repeat_seconds: float = Field(default=10.0, ge=0.0)
     # "steady": identify a face only once the person stands or moves a little (not walking past).
     # "continuous": identify right away, even someone walking quickly. The TV can switch it live.

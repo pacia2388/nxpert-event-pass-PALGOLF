@@ -197,6 +197,8 @@ public class Event
     public string? FormSchema { get; set; }
     // Optional banner image stored as a data URL (data:image/...;base64,...).
     public string? BannerImage { get; set; }
+    public string? PresentationFilesJson { get; set; }
+    [MaxLength(5)] public string? TvBannerTransition { get; set; }
     // Optional custom greeting shown on the scanner TV welcome screen (falls back to "Welcome").
     [MaxLength(200)] public string? WelcomeMessage { get; set; }
     // Optional free-text registration fees information shown on the registration page.

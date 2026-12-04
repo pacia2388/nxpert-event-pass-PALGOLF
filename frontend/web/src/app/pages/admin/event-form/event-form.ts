@@ -1,4 +1,5 @@
-import { ChangeDetectorRef, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -59,6 +60,11 @@ interface BuilderSession {
   meals: BuilderMeal[];
 }
 
+interface PresentationSlide {
+  file: string;
+  preview: string | null;
+}
+
 const FIELD_TYPES: { value: FieldType; label: string }[] = [
   { value: 'text', label: 'Text field' },
   { value: 'textarea', label: 'Text area' },
@@ -112,6 +118,7 @@ export class EventFormComponent implements OnInit {
   private router = inject(Router);
   private toast = inject(ToastService);
   private cdr = inject(ChangeDetectorRef);
+  private destroyRef = inject(DestroyRef);
 
   id: number | null = null;
   saving = signal(false);
@@ -151,6 +158,10 @@ export class EventFormComponent implements OnInit {
   capacity: number | null = null;
   registeredCount = 0; // for edit: capacity can't be set below this
   bannerImage: string | null = null;
+  readonly presentation = signal<PresentationSlide[]>([]);
+  readonly presentationBusy = signal(false);
+  readonly presentationError = signal<string | null>(null);
+  readonly bannerBusy = signal(false);
   bannerError = signal<string | null>(null);
   welcomeMessage = '';
   registrationFees = '';
@@ -169,51 +180,112 @@ export class EventFormComponent implements OnInit {
     this.scheduleRows.splice(i, 1);
   }
 
-  // Read the chosen image, downscale it (max 1400px wide) and store it as a compact JPEG
-  // data URL so the payload stays small.
-  onBannerSelected(event: Event): void {
+  async onBannerSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
-    input.value = ''; // allow re-selecting the same file later
-    if (!file) return;
-
+    input.value = '';
+    if (!file || this.bannerBusy()) return;
     this.bannerError.set(null);
-    if (!file.type.startsWith('image/')) {
-      this.bannerError.set('Please choose an image file.');
-      return;
+    this.bannerBusy.set(true);
+    try {
+      this.bannerImage = await this.prepareBanner(file);
+    } catch (error) {
+      this.bannerError.set(error instanceof Error ? error.message : 'Could not read the image.');
+    } finally {
+      this.bannerBusy.set(false);
     }
-    if (file.size > 8 * 1024 * 1024) {
-      this.bannerError.set('Image is too large (max 8 MB before compression).');
-      return;
-    }
+  }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const maxW = 1400;
-        const scale = Math.min(1, maxW / img.width);
-        const w = Math.round(img.width * scale);
-        const h = Math.round(img.height * scale);
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        canvas.getContext('2d')!.drawImage(img, 0, 0, w, h);
-        this.bannerImage = canvas.toDataURL('image/jpeg', 0.85);
-        this.cdr.detectChanges();
-      };
-      img.onerror = () => {
-        this.bannerError.set('Could not read that image.');
-        this.cdr.detectChanges();
-      };
-      img.src = reader.result as string;
-    };
-    reader.readAsDataURL(file);
+  private async prepareBanner(file: File): Promise<string> {
+    if (!file.type.startsWith('image/')) throw new Error(`${file.name} is not an image.`);
+    if (file.size > 8 * 1024 * 1024)
+      throw new Error(`${file.name} exceeds 8 MB before compression.`);
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const scale = Math.min(1, 1400 / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error(`Could not prepare ${file.name}.`);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const data = canvas.toDataURL('image/jpeg', 0.85);
+      if (!data.startsWith('data:image/') || data.length > 3_000_000)
+        throw new Error(`${file.name} is too large after compression.`);
+      return data;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   }
 
   removeBanner(): void {
+    if (this.bannerBusy()) return;
     this.bannerImage = null;
     this.bannerError.set(null);
+  }
+
+  async onPresentationSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (!files.length || this.presentationBusy()) return;
+
+    this.presentationBusy.set(true);
+    this.presentationError.set(null);
+    try {
+      for (const image of files) {
+        const { file } = await firstValueFrom(this.api.uploadPresentationImage(image));
+        if (this.destroyRef.destroyed) return;
+        this.presentation.update((slides) => [
+          ...slides,
+          { file, preview: URL.createObjectURL(image) },
+        ]);
+      }
+    } catch {
+      this.presentationError.set(
+        'A presentation image could not be uploaded. Try adding it again.',
+      );
+    } finally {
+      this.presentationBusy.set(false);
+    }
+  }
+
+  private async loadPresentation(files: string[]): Promise<void> {
+    const slides: PresentationSlide[] = files.map((file) => ({ file, preview: null }));
+    this.presentation.set(slides);
+    for (const slide of slides) {
+      try {
+        const image = await firstValueFrom(this.api.getPresentationImage(slide.file));
+        if (this.destroyRef.destroyed) return;
+        if (this.presentation().includes(slide)) {
+          const preview = URL.createObjectURL(image);
+          this.presentation.update((current) =>
+            current.map((item) => (item === slide ? { ...item, preview } : item)),
+          );
+        }
+      } catch {
+        if (this.destroyRef.destroyed) return;
+        this.presentationError.set('One or more presentation previews could not be loaded.');
+      }
+    }
+  }
+
+  movePresentation(index: number, direction: -1 | 1): void {
+    const slides = [...this.presentation()];
+    const target = index + direction;
+    if (this.presentationBusy() || target < 0 || target >= slides.length) return;
+    [slides[index], slides[target]] = [slides[target], slides[index]];
+    this.presentation.set(slides);
+  }
+
+  removePresentation(index: number): void {
+    if (this.presentationBusy()) return;
+    const preview = this.presentation()[index]?.preview;
+    if (preview) URL.revokeObjectURL(preview);
+    this.presentation.update((slides) => slides.filter((_, i) => i !== index));
   }
 
   // Sub-events (sessions) builder
@@ -500,6 +572,9 @@ export class EventFormComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => {
+      for (const { preview } of this.presentation()) if (preview) URL.revokeObjectURL(preview);
+    });
     const idParam = this.route.snapshot.paramMap.get('id');
     if (idParam) {
       this.id = +idParam;
@@ -525,6 +600,7 @@ export class EventFormComponent implements OnInit {
           this.capacity = e.capacity;
           this.registeredCount = e.registeredCount;
           this.bannerImage = e.bannerImage;
+          void this.loadPresentation(e.presentationFiles ?? []);
           this.welcomeMessage = e.welcomeMessage ?? '';
           this.registrationFees = e.registrationFees ?? '';
           this.notifyOnKitClaim = e.notifyOnKitClaim;
@@ -602,7 +678,7 @@ export class EventFormComponent implements OnInit {
   }
 
   save(): void {
-    if (!this.isValid) return;
+    if (!this.isValid || this.bannerBusy() || this.presentationBusy()) return;
     const body: EventUpsert = {
       title: this.title.trim(),
       description: this.description,
@@ -629,6 +705,7 @@ export class EventFormComponent implements OnInit {
           showWhenValue: this.conditionValid(b) ? b.showWhenValue : null,
         })),
       bannerImage: this.bannerImage,
+      presentationFiles: this.presentation().map((slide) => slide.file),
       welcomeMessage: this.welcomeMessage.trim() || null,
       registrationFees: this.registrationFees.trim() || null,
       schedule: this.scheduleRows

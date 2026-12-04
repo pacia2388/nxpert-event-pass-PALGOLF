@@ -6,18 +6,23 @@
 <mat-card class="form-card">
   <mat-card-content>
     <form #f="ngForm" (ngSubmit)="save()">
-      <!-- ===== Event banner ===== -->
-      <div class="banner-editor">
+      <section class="banner-editor" aria-labelledby="event-banner-heading">
+        <h2 id="event-banner-heading">Event banner</h2>
         @if (bannerImage) {
           <div class="banner-preview">
             <img [src]="bannerImage" alt="Event banner preview" />
           </div>
           <div class="banner-actions">
-            <button mat-stroked-button type="button" (click)="bannerInput.click()">
-              <mat-icon>image</mat-icon> Replace
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="bannerBusy()"
+              (click)="bannerInput.click()"
+            >
+              <mat-icon>image</mat-icon> Replace banner
             </button>
-            <button mat-button type="button" color="warn" (click)="removeBanner()">
-              <mat-icon>delete</mat-icon> Remove
+            <button mat-button type="button" [disabled]="bannerBusy()" (click)="removeBanner()">
+              <mat-icon>delete</mat-icon> Remove banner
             </button>
           </div>
         } @else {
@@ -25,16 +30,15 @@
             mat-stroked-button
             type="button"
             class="banner-upload"
+            [disabled]="bannerBusy()"
             (click)="bannerInput.click()"
           >
             <mat-icon>add_photo_alternate</mat-icon> Upload banner image
           </button>
-          <span class="muted banner-help"
-            >Shown at the top of the registration page. Optional.</span
-          >
+          <span class="muted banner-help">Shown on the registration page. Optional.</span>
         }
         @if (bannerError()) {
-          <p class="error-text field-error">{{ bannerError() }}</p>
+          <p class="error-text field-error" role="alert">{{ bannerError() }}</p>
         }
         <input
           #bannerInput
@@ -43,7 +47,80 @@
           hidden
           (change)="onBannerSelected($event)"
         />
-      </div>
+      </section>
+
+      <section class="banner-editor" aria-labelledby="presentation-heading">
+        <h2 id="presentation-heading">Presentation</h2>
+        @if (presentation().length) {
+          <div class="banner-gallery">
+            @for (slide of presentation(); track $index; let index = $index) {
+              <div class="banner-item">
+                <div class="banner-preview">
+                  @if (slide.preview) {
+                    <img [src]="slide.preview" [alt]="'Presentation slide ' + (index + 1)" />
+                  } @else {
+                    <mat-icon aria-hidden="true">image</mat-icon>
+                  }
+                </div>
+                <div class="banner-actions">
+                  <span>Slide {{ index + 1 }}</span>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    [disabled]="index === 0 || presentationBusy()"
+                    [attr.aria-label]="'Move slide ' + (index + 1) + ' earlier'"
+                    (click)="movePresentation(index, -1)"
+                  >
+                    <mat-icon>arrow_upward</mat-icon>
+                  </button>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    [disabled]="index === presentation().length - 1 || presentationBusy()"
+                    [attr.aria-label]="'Move slide ' + (index + 1) + ' later'"
+                    (click)="movePresentation(index, 1)"
+                  >
+                    <mat-icon>arrow_downward</mat-icon>
+                  </button>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    [disabled]="presentationBusy()"
+                    [attr.aria-label]="'Remove slide ' + (index + 1)"
+                    (click)="removePresentation(index)"
+                  >
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                </div>
+              </div>
+            }
+          </div>
+        }
+        <button
+          mat-stroked-button
+          type="button"
+          class="banner-upload"
+          [disabled]="presentationBusy()"
+          (click)="presentationInput.click()"
+        >
+          <mat-icon>add_photo_alternate</mat-icon>
+          {{ presentationBusy() ? 'Uploading images…' : 'Add presentation images' }}
+        </button>
+        <span class="muted banner-help"
+          >Shown in Face TV standby. Animated GIFs are supported.</span
+        >
+        @if (presentationError()) {
+          <p class="error-text field-error" role="alert">{{ presentationError() }}</p>
+        }
+        <input
+          #presentationInput
+          type="file"
+          accept="image/*,.gif"
+          multiple
+          hidden
+          (change)="onPresentationSelected($event)"
+        />
+      </section>
 
       <mat-form-field appearance="outline" class="full-width">
         <mat-label>Title</mat-label>
@@ -884,7 +961,7 @@
           mat-flat-button
           color="primary"
           type="submit"
-          [disabled]="saving() || !isValid"
+          [disabled]="saving() || bannerBusy() || presentationBusy() || !isValid"
           [attr.aria-busy]="saving()"
         >
           @if (saving()) {

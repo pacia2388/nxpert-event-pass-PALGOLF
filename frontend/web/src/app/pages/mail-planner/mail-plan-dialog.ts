@@ -35,15 +35,16 @@ import { MailAttachmentsComponent } from '../../shared/mail-attachments/mail-att
 import { richTextInfo, richTextIsEmpty, toXhtml } from '../../shared/rich-text/rich-text';
 import { MailChannel, MailKind, MailPlan, PlanSend, resolveReceivers } from './mail-planner.model';
 import {
-  BODY_MAX,
   CC_MAX,
   CHANNEL_ICONS,
+  EMAIL_BODY_MAX,
   isValidRecipient,
   EVENT_NAME_MAX,
   EXTRA_EMAILS_MAX,
   KIND_ICONS,
   MAIL_CHANNELS,
   MAIL_KINDS,
+  MOBILE_BODY_MAX,
   SUBJECT_MAX,
   dayKey,
   shift,
@@ -145,7 +146,6 @@ export class MailPlanDialogComponent {
   readonly channels = MAIL_CHANNELS;
   readonly kindIcons = KIND_ICONS;
   readonly channelIcons = CHANNEL_ICONS;
-  readonly bodyMax = BODY_MAX;
   readonly subjectMax = SUBJECT_MAX;
   readonly emailsMax = EXTRA_EMAILS_MAX;
   readonly ccMax = CC_MAX;
@@ -162,6 +162,10 @@ export class MailPlanDialogComponent {
   kind: MailKind = this.data.plan?.kind ?? 'Announcement';
   event = this.data.plan?.event ?? '';
   channel: MailChannel = this.data.plan?.channel ?? 'Email';
+  get bodyMax(): number {
+    return this.channel === 'Email' ? EMAIL_BODY_MAX : MOBILE_BODY_MAX;
+  }
+
   readonly savedEvents = signal<string[]>([...this.data.savedEvents]);
   readonly eventOptions = computed(() => [
     ...new Set([...this.data.events, ...this.savedEvents()]),
@@ -305,8 +309,8 @@ export class MailPlanDialogComponent {
     const list: string[] = [];
     if (!e.subject.trim()) list.push('add a subject');
     if (!this.hasBody(e)) list.push('write the message');
-    if (richTextInfo(e.body).text.length > BODY_MAX)
-      list.push(`keep the message under ${BODY_MAX} characters`);
+    if (richTextInfo(e.body).text.length > this.bodyMax)
+      list.push(`keep the message to ${this.bodyMax} characters or fewer`);
     if (!e.time) list.push('set a send time');
     else if (this.sendTime(e).getTime() <= Date.now()) list.push('pick a time that has not passed');
     return list;

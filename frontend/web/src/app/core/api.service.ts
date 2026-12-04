@@ -125,6 +125,15 @@ export class ApiService {
   getPublicEvent(slug: string): Observable<EventDto> {
     return this.http.get<EventDto>(this.url(`/api/events/public/${slug}`));
   }
+  uploadPresentationImage(image: File): Observable<{ file: string }> {
+    return this.http.post<{ file: string }>(this.url('/api/events/presentation-images'), image);
+  }
+  getPresentationImage(file: string): Observable<Blob> {
+    return this.http.get(this.url('/api/events/presentation-images/' + encodeURIComponent(file)), {
+      responseType: 'blob',
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+    });
+  }
   browseEvents(): Observable<EventDto[]> {
     return this.http.get<EventDto[]>(this.url('/api/events/browse'));
   }

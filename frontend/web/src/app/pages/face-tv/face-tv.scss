@@ -526,11 +526,12 @@
     }
   }
 }
-:host-context(:fullscreen) .stage-actions {
+:host-context(:fullscreen) .layout:not(.operator-controls-visible) .stage-actions,
+:host-context(:fullscreen) .standby .stage-actions {
   display: none;
 }
 
-/* ---- Camera off: the standby banner over the whole screen ---- */
+/* ---- Full-screen banner while idle or with the camera off ---- */
 .standby {
   position: absolute;
   inset: 0;
@@ -540,11 +541,62 @@
   overflow: hidden;
   background: var(--surface-0);
 }
+.standby-frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--surface-0);
+}
+.banner-fade .incoming {
+  animation: banner-fade-in 400ms ease-out both;
+}
+.banner-slide .incoming {
+  animation: banner-slide-in 400ms ease-in-out both;
+}
+.banner-slide .outgoing {
+  animation: banner-slide-out 400ms ease-in-out both;
+}
+@keyframes banner-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes banner-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes banner-slide-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
 .standby-image {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+}
+.reveal-display {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: -4px;
+  }
 }
 .standby-idle {
   padding: 4vh 4vw;
@@ -777,7 +829,7 @@
     width: min(60vw, 30vh);
   }
   // Not display: none, so the video keeps delivering frames to the engine.
-  .camera-preview {
+  .layout:not(.operator-controls-visible) .camera-preview {
     visibility: hidden;
   }
   .stage-status {
@@ -785,6 +837,12 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .standby .standby-frame.incoming {
+    animation: none;
+  }
+  .standby .standby-frame.outgoing {
+    display: none;
+  }
   .spotlight,
   .queue-tray,
   .queue-item,
@@ -797,6 +855,7 @@
 }
 
 // No toolbar in fullscreen: the status goes back to the top.
-:host-context(:fullscreen) .stage-status {
+:host-context(:fullscreen) .layout:not(.operator-controls-visible) .stage-status,
+:host-context(:fullscreen) .standby .stage-status {
   top: 16px;
 }

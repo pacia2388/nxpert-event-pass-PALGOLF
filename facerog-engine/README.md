@@ -113,10 +113,10 @@ A check-in screen for a TV or projector. Press **F** or click **Fullscreen**.
   It lists the next three people (photo, name and a **✓ Checked in** status, since people in line are
   already checked in) and *+N more* beyond that. It disappears when no one is waiting, so a single
   person gets the whole screen with no queue.
-- A matched face can appear again after **3 seconds**, including while the person stays in view.
-  PALGOLF shows **Already checked in** when attendance was recorded earlier. QR and photo repeats
-  use `FRE_CHECK_IN_REPEAT_SECONDS` (10 by default). **New session** (top right, hidden in
-  fullscreen) clears the queue.
+- A matched face or QR pass can appear again after **3 seconds** while it stays in view.
+  PALGOLF shows **Already checked in** when attendance was recorded earlier. Photo repeats use
+  `FRE_CHECK_IN_REPEAT_SECONDS` (10 by default). **New session** (top right, hidden in fullscreen)
+  clears the queue.
 - **Detection mode** (TV buttons *Steady* / *Continuous*, `FRE_DETECTION_MODE`, or
   `POST /api/v1/stream/detection` with `{"mode": "steady"|"continuous"}`):
   - `steady` (default): a face is identified only once the person stands or moves a little, not while

@@ -15,6 +15,7 @@ import { ToastService } from '../../../core/toast.service';
 import { ApiService } from '../../../core/api.service';
 import { AuthService } from '../../../core/auth.service';
 import { EventDto } from '../../../core/models';
+import { checkInWindow } from '../../../core/check-in-window';
 import { ScheduleComponent } from '../../../shared/schedule';
 import { CategoryPillComponent } from '../../../shared/category-pill';
 
@@ -212,16 +213,8 @@ export class EventsListComponent implements OnInit {
     ev.stopPropagation();
     ev.preventDefault();
 
-    const dayOf = (d: string) => {
-      const x = new Date(d);
-      x.setHours(0, 0, 0, 0);
-      return x.getTime();
-    };
-    const today = dayOf(new Date().toISOString());
-    const start = dayOf(e.startsAt);
-    const end = dayOf(e.endsAt);
-
-    if (today < start) {
+    const window = checkInWindow(e.startsAt, e.endsAt);
+    if (window === 'upcoming') {
       const when = new Date(e.startsAt).toLocaleDateString(undefined, {
         month: 'short',
         day: 'numeric',
@@ -230,7 +223,7 @@ export class EventsListComponent implements OnInit {
       this.toast.warning(`This event starts ${when}. Check-in isn't open yet.`);
       return;
     }
-    if (today > end) {
+    if (window === 'ended') {
       const when = new Date(e.endsAt).toLocaleDateString(undefined, {
         month: 'short',
         day: 'numeric',

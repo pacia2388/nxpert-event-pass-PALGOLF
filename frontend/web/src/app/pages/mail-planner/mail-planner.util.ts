@@ -1,7 +1,9 @@
 import { isMailDomainPattern } from '../../core/invitation.util';
 import { MailChannel, MailKind, PlanSend } from './mail-planner.model';
 
-export const BODY_MAX = 4000;
+// Same caps as the server (MailPlansController).
+export const EMAIL_BODY_MAX = 20_000;
+export const MOBILE_BODY_MAX = 1000;
 export const SUBJECT_MAX = 200;
 export const EVENT_NAME_MAX = 200;
 // Same cap as InviteRequest: at most 200 typed-in addresses per plan.

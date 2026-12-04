@@ -1496,6 +1496,13 @@ mat-card-actions {
   margin-bottom: 18px;
 }
 
+.banner-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
 .banner-preview {
   border-radius: 12px;
   overflow: hidden;
@@ -1508,16 +1515,29 @@ mat-card-actions {
 
 .banner-preview img {
   width: 100%;
-  height: auto; /* grow to the image's natural height */
-  max-height: 320px; /* cap so a portrait image doesn't dominate the form */
-  object-fit: contain; /* show the whole image — no cropping */
+  height: auto;
+  max-height: 320px;
+  object-fit: contain;
   display: block;
+}
+
+.banner-gallery .banner-preview {
+  aspect-ratio: 16 / 9;
+}
+
+.banner-gallery .banner-preview img {
+  height: 100%;
 }
 
 .banner-actions {
   display: flex;
-  gap: 8px;
-  margin-top: 8px;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+
+  span {
+    margin-right: auto;
+  }
 }
 
 .banner-upload {

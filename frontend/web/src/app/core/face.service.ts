@@ -69,6 +69,16 @@ export class FaceService {
     return this.loading;
   }
 
+  /** Find a face without collecting landmarks or matching an identity. */
+  async hasFace(input: HTMLVideoElement): Promise<boolean> {
+    await this.ensureLoaded();
+    const f = this.faceapi;
+    return !!(await f.detectSingleFace(
+      input,
+      new f.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }),
+    ));
+  }
+
   /**
    * Detects a single face and returns its geometry (box, landmarks, score),
    * used to judge whether the face is centered, close enough, and facing the camera for

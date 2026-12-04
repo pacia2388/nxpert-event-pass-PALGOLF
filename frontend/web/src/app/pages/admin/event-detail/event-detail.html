@@ -74,6 +74,11 @@
         </div>
 
         <div class="ed-actions">
+          @if (auth.isAdmin() && checkInWindow(e.startsAt, e.endsAt) === 'open') {
+            <a mat-flat-button [routerLink]="['/scanner', e.id]">
+              <mat-icon>qr_code_scanner</mat-icon> Start check-in
+            </a>
+          }
           @if (auth.canConfirm()) {
             <button
               mat-stroked-button

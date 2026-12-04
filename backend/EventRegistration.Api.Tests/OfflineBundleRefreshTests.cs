@@ -41,6 +41,104 @@ public class OfflineBundleRefreshTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Presentations_store_ordered_file_paths_separately_from_the_event_banner()
+    {
+        using var admin = await api.AdminAsync();
+        const string imagesUrl = "/api/events/presentation-images";
+        var start = DateTime.Today.AddDays(2);
+        const string banner = "data:image/jpeg;base64,YmFubmVy";
+        var requests = new List<(string File, byte[] Bytes)>();
+        for (byte i = 0; i < 7; i++)
+        {
+            // An animated 1x1 GIF. Change a palette entry to get distinct image files.
+            var bytes = Convert.FromHexString("47494638396101000100800000FF000000FF0021FF0B4E45545343415045322E30030100000021F90400280000002C000000000100010000020244010021F90400280000002C00000000010001000002024C01003B");
+            bytes[13] = i;
+            using var upload = await admin.PostAsync(imagesUrl, new ByteArrayContent(bytes));
+            upload.EnsureSuccessStatusCode();
+            var path = (await upload.Content.ReadFromJsonAsync<PresentationUpload>())!.File;
+            Assert.EndsWith(".gif", path);
+            requests.Add((path, bytes));
+        }
+        var files = requests.Select(r => r.File).ToList();
+        using (var repeat = await admin.PostAsync(imagesUrl, new ByteArrayContent(requests[0].Bytes)))
+        {
+            repeat.EnsureSuccessStatusCode();
+            Assert.Equal(files[0], (await repeat.Content.ReadFromJsonAsync<PresentationUpload>())!.File);
+        }
+        using (var asset = await admin.GetAsync($"{imagesUrl}/{files[0]}"))
+        {
+            asset.EnsureSuccessStatusCode();
+            Assert.Equal("image/gif", asset.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(requests[0].Bytes, await asset.Content.ReadAsByteArrayAsync());
+        }
+
+        var request = new EventUpsertRequest("Event presentation", "", start, start.AddHours(8),
+            "Course", true, "Published", null, null, banner, null, null, null, null,
+            PresentationFiles: files, TvBannerTransition: "Slide");
+        var create = await admin.PostAsJsonAsync("/api/events", request);
+        create.EnsureSuccessStatusCode();
+        var created = (await create.Content.ReadFromJsonAsync<EventDto>())!;
+        var url = $"/api/events/{created.Id}";
+        Assert.Equal(banner, created.BannerImage);
+        Assert.Equal(files, created.PresentationFiles);
+        var browse = (await admin.GetFromJsonAsync<List<EventDto>>("/api/events/browse"))!;
+        Assert.Null(browse.Single(e => e.Id == created.Id).PresentationFiles);
+
+        var full = (await admin.GetFromJsonAsync<OfflineBundleDto>(url + "/offline-bundle?photos=true"))!;
+        Assert.Equal(banner, full.Event.BannerImage);
+        Assert.Equal("Slide", full.Event.TvBannerTransition);
+        Assert.Equal(files, full.PresentationFiles);
+
+        // An older editor can omit Presentation fields without clearing a presentation.
+        var legacy = await admin.PutAsJsonAsync(url, request with { PresentationFiles = null, TvBannerTransition = null });
+        legacy.EnsureSuccessStatusCode();
+        var retained = (await legacy.Content.ReadFromJsonAsync<EventDto>())!;
+        Assert.Equal(files, retained.PresentationFiles);
+        Assert.Equal("Slide", retained.TvBannerTransition);
+
+        var reversed = files.AsEnumerable().Reverse().ToList();
+        var reorder = await admin.PutAsJsonAsync(url, request with { PresentationFiles = reversed, TvBannerTransition = "None" });
+        reorder.EnsureSuccessStatusCode();
+        var updated = (await admin.GetFromJsonAsync<OfflineBundleDto>(url + "/offline-bundle"))!;
+        Assert.Equal(full.BannerVersion, updated.BannerVersion);
+        Assert.Equal(reversed, updated.PresentationFiles);
+        Assert.Equal("None", updated.Event.TvBannerTransition);
+
+        var noBanner = await admin.PutAsJsonAsync(url, request with { BannerImage = null });
+        noBanner.EnsureSuccessStatusCode();
+        Assert.Equal(files, (await noBanner.Content.ReadFromJsonAsync<EventDto>())!.PresentationFiles);
+
+        var clear = await admin.PutAsJsonAsync(url, request with { PresentationFiles = [] });
+        clear.EnsureSuccessStatusCode();
+        Assert.Empty((await clear.Content.ReadFromJsonAsync<EventDto>())!.PresentationFiles!);
+        using var scope = api.Services.CreateScope();
+        var revision = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Events
+            .Where(e => e.Id == created.Id).Select(e => e.InviteSequence).SingleAsync();
+        Assert.Equal(0, revision);
+    }
+
+    [Fact]
+    public async Task Presentation_rejects_non_images_invalid_paths_and_unknown_transitions()
+    {
+        using var admin = await api.AdminAsync();
+        using var upload = await admin.PostAsync("/api/events/presentation-images", new ByteArrayContent([1, 2, 3]));
+        Assert.Equal(HttpStatusCode.BadRequest, upload.StatusCode);
+        var start = DateTime.Today.AddDays(2);
+        var request = new EventUpsertRequest("Event presentation", "", start, start.AddHours(8),
+            "Course", true, "Published", null, null, null, null, null, null, null);
+        var missing = await admin.PostAsJsonAsync("/api/events",
+            request with { PresentationFiles = ["missing.gif"] });
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        Assert.Contains("could not be found", await missing.Content.ReadAsStringAsync());
+        var unknown = await admin.PostAsJsonAsync("/api/events",
+            request with { TvBannerTransition = "Zoom" });
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        Assert.Contains("TV banner transition", await unknown.Content.ReadAsStringAsync());
+    }
+
+    private sealed record PresentationUpload(string File);
+
+    [Fact]
     public async Task An_unchanged_bundle_answers_304()
     {
         var (admin, eventId, _) = await GuestWithFaceAsync();

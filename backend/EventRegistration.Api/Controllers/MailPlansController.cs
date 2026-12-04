@@ -21,7 +21,7 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
     private const int MaxEmails = 200;
     private const int MaxCc = 50;
     private const int MaxGroups = 50;
-    private const int MaxBodyText = 4000;
+    private const int MaxBodyText = 20_000;
     private const int MaxMobileText = 1000;
     private sealed record RecipientCounts(int Email, int Viber);
 

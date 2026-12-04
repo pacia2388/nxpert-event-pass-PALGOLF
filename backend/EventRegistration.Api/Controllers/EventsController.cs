@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using EventRegistration.Api.Data;
 using EventRegistration.Api.Models;
@@ -12,6 +14,7 @@ namespace EventRegistration.Api.Controllers;
 [Route("api/events")]
 public class EventsController : ControllerBase
 {
+    private readonly PresentationFileStore _presentationFiles;
     private readonly AppDbContext _db;
     private readonly SinchViberService _viber;
     private readonly PassService _pass;
@@ -24,7 +27,7 @@ public class EventsController : ControllerBase
     private readonly EmailFileStore _emailFiles;
     public EventsController(AppDbContext db, SinchViberService viber, PassService pass, ILogger<EventsController> log,
         CalendarInvitationNotifier calendars, EmailSender email, NotificationService notify, CategoryCatalog categories,
-        MessageDispatcher dispatcher, EmailFileStore emailFiles)
+        MessageDispatcher dispatcher, EmailFileStore emailFiles, PresentationFileStore presentationFiles)
     {
         _dispatcher = dispatcher;
         _emailFiles = emailFiles;
@@ -32,6 +35,7 @@ public class EventsController : ControllerBase
         _email = email;
         _notify = notify;
         _db = db;
+        _presentationFiles = presentationFiles;
         _viber = viber;
         _pass = pass;
         _log = log;
@@ -108,7 +112,9 @@ public class EventsController : ControllerBase
             includeMeeting ? e.MeetingUrl : null,
             e.VerifyOnly,
             e.Category,
-            feedbackForm);
+            feedbackForm,
+            includeMeeting ? ReadPresentation(e.PresentationFilesJson) : null,
+            includeMeeting ? e.TvBannerTransition : null);
     }
 
     private static MealDto ToMealDto(Meal m) =>
@@ -190,7 +196,25 @@ public class EventsController : ControllerBase
         return null;
     }
 
-    private static string? ValidateBanner(string? banner) => ValidateImage(banner, "banner");
+    private string? ValidateBanners(EventUpsertRequest req)
+    {
+        var coverError = ValidateImage(req.BannerImage, "banner");
+        if (coverError is not null) return coverError;
+        if (req.TvBannerTransition is not (null or "None" or "Fade" or "Slide"))
+            return "Choose None, Fade, or Slide for the TV banner transition.";
+        if (req.PresentationFiles?.Any(file => !_presentationFiles.Exists(file)) == true)
+            return "A presentation image could not be found. Add it again before saving.";
+        return null;
+    }
+
+    private static List<string> ReadPresentation(string? json) =>
+        json is null ? [] : JsonSerializer.Deserialize<List<string>>(json) ?? [];
+
+    private static string? WritePresentation(List<string>? images) =>
+        images is { Count: > 0 } ? JsonSerializer.Serialize(images) : null;
+
+    private static string BannerVersion(string image) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(image)));
 
     // Validates every sub-event poster in the request; returns the first error, or null.
     private static string? ValidateSessionPosters(List<SessionUpsertRequest>? sessions)
@@ -421,8 +445,10 @@ public class EventsController : ControllerBase
             .Select(s => new OfflineSessionDto(s.Id, s.Title, s.StartsAt, s.EndsAt, s.Venue, s.Capacity))
             .ToList();
 
+        var presentation = ReadPresentation(e.PresentationFilesJson);
         var ev = new OfflineEventDto(e.Id, e.Title, e.PublicSlug, e.WelcomeMessage, e.StartsAt,
-            e.EndsAt, e.Venue, e.Status, e.IsPublicLinkEnabled, photos ? e.BannerImage : null, e.VerifyOnly);
+            e.EndsAt, e.Venue, e.Status, e.IsPublicLinkEnabled, photos ? e.BannerImage : null, e.VerifyOnly,
+            e.TvBannerTransition);
 
         var tokens = since is null ? null
             : (await _db.Registrations.Where(r => r.EventId == id).Select(r => r.Token).ToListAsync())
@@ -432,7 +458,7 @@ public class EventsController : ControllerBase
         var faces = await FaceTemplates.ForEventAsync(_db, id, confirmedOnly: true, since, HttpContext.RequestAborted);
         return Ok(new OfflineBundleDto(ev, sessions, members, registrations,
             FormJson.ReadSchema(e.FormSchema), generatedAt, FaceTemplates.ToOffline(faces), since, tokens,
-            e.BannerImage is null ? null : PhotoVersion(e.UpdatedAt)));
+            e.BannerImage is null ? null : BannerVersion(e.BannerImage), presentation));
     }
 
     private static string PhotoVersion(DateTime changedAt) => changedAt.Ticks.ToString("x");
@@ -453,13 +479,13 @@ public class EventsController : ControllerBase
         var sessions = string.Join("|", e.Sessions.OrderBy(s => s.Id)
             .Select(s => $"{s.Id},{s.Title},{s.StartsAt:O},{s.EndsAt:O},{s.Venue},{s.Capacity}"));
         // Refresh older local galleries once to drop people without a stored face capture.
-        var raw = $"capture-only-{e.UpdatedAt.Ticks}-{regs?.Count}-{regs?.Reg.Ticks}-{regs?.User?.Ticks}-{sessions}";
+        var raw = $"event-presentation-files-{e.UpdatedAt.Ticks}-{regs?.Count}-{regs?.Reg.Ticks}-{regs?.User?.Ticks}-{sessions}";
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw)))[..16];
     }
 
     /// <summary>
     /// Photos for the local bundle by key: "u{userId}" (member display photo), "g{token}" (guest
-    /// display photo), "banner". Only people registered for this event. Unknown keys are left out.
+    /// display photo), or "banner" (cover). Unknown keys are left out.
     /// </summary>
     [HttpGet("{id:int}/offline-photos"), Authorize(Policy = Permissions.ConfirmRegistrationsPolicy)]
     public async Task<ActionResult<Dictionary<string, string>>> OfflinePhotos(int id, [FromQuery] string[] keys)
@@ -485,6 +511,20 @@ public class EventsController : ControllerBase
             && await _db.Events.Where(x => x.Id == id).Select(x => x.BannerImage).FirstOrDefaultAsync() is { } banner)
             result["banner"] = banner;
         return Ok(result);
+    }
+
+    [HttpPost("presentation-images"), Authorize(Roles = Roles.Admin + "," + Roles.SuperAdmin)]
+    public async Task<IActionResult> UploadPresentationImage(CancellationToken cancellationToken)
+    {
+        var file = await _presentationFiles.SaveAsync(Request.Body, cancellationToken);
+        return file is null ? BadRequest(new { message = "Choose a supported image or GIF." }) : Ok(new { file });
+    }
+
+    [HttpGet("presentation-images/{name}"), Authorize(Policy = Permissions.ConfirmRegistrationsPolicy)]
+    public IActionResult PresentationImage(string name)
+    {
+        var file = _presentationFiles.Open(name);
+        return file is null ? NotFound() : File(file.Value.Stream, file.Value.ContentType, enableRangeProcessing: true);
     }
 
     // ---- Participants: browse all published events (with full info + banner) ----
@@ -534,7 +574,7 @@ public class EventsController : ControllerBase
     public async Task<ActionResult<EventDto>> Create(EventUpsertRequest req)
     {
         var validationError = ValidateTitleAndSchedule(req)
-            ?? ValidateBanner(req.BannerImage) ?? ValidateSessionPosters(req.Sessions)
+            ?? ValidateBanners(req) ?? ValidateSessionPosters(req.Sessions)
             ?? ValidateMeals(req) ?? ValidateMeetingLinks(req);
         if (validationError is not null) return BadRequest(new { message = validationError });
         if (!_categories.TryEventCategory(req.Category, null, out var category))
@@ -556,6 +596,8 @@ public class EventsController : ControllerBase
             Capacity = req.Capacity is > 0 ? req.Capacity : null,
             FormSchema = FormJson.WriteSchema(req.FormFields),
             BannerImage = string.IsNullOrEmpty(req.BannerImage) ? null : req.BannerImage,
+            PresentationFilesJson = WritePresentation(req.PresentationFiles),
+            TvBannerTransition = req.TvBannerTransition,
             WelcomeMessage = string.IsNullOrWhiteSpace(req.WelcomeMessage) ? null : req.WelcomeMessage.Trim(),
             RegistrationFees = string.IsNullOrWhiteSpace(req.RegistrationFees) ? null : req.RegistrationFees.Trim(),
             ScheduleJson = FormJson.WriteSchedule(req.Schedule),
@@ -581,7 +623,7 @@ public class EventsController : ControllerBase
         if (e is null) return NotFound();
 
         var validationError = ValidateTitleAndSchedule(req, e)
-            ?? ValidateBanner(req.BannerImage) ?? ValidateSessionPosters(req.Sessions)
+            ?? ValidateBanners(req) ?? ValidateSessionPosters(req.Sessions)
             ?? ValidateMeals(req) ?? ValidateMeetingLinks(req);
         if (validationError is not null) return BadRequest(new { message = validationError });
         // An event may keep a category that was taken off categories.json since.
@@ -605,6 +647,10 @@ public class EventsController : ControllerBase
         e.Capacity = req.Capacity is > 0 ? req.Capacity : null;
         e.FormSchema = FormJson.WriteSchema(req.FormFields);
         e.BannerImage = string.IsNullOrEmpty(req.BannerImage) ? null : req.BannerImage;
+        if (req.PresentationFiles is not null)
+            e.PresentationFilesJson = WritePresentation(req.PresentationFiles);
+        if (req.TvBannerTransition is not null)
+            e.TvBannerTransition = req.TvBannerTransition;
         e.WelcomeMessage = string.IsNullOrWhiteSpace(req.WelcomeMessage) ? null : req.WelcomeMessage.Trim();
         e.RegistrationFees = string.IsNullOrWhiteSpace(req.RegistrationFees) ? null : req.RegistrationFees.Trim();
         e.ScheduleJson = FormJson.WriteSchedule(req.Schedule);

@@ -212,6 +212,9 @@ namespace EventRegistration.Api.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("PresentationFilesJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("BannerImage")
                         .HasColumnType("nvarchar(max)");
 
@@ -284,6 +287,10 @@ namespace EventRegistration.Api.Migrations
                         .IsRequired()
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("TvBannerTransition")
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");

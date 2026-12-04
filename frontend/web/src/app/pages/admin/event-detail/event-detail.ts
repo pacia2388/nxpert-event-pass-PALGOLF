@@ -23,6 +23,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatDialog } from '@angular/material/dialog';
 import { ApiService } from '../../../core/api.service';
 import { AuthService } from '../../../core/auth.service';
+import { checkInWindow } from '../../../core/check-in-window';
 import { ToastService } from '../../../core/toast.service';
 import { ConfirmService } from '../../../core/confirm.service';
 import { RealtimeService } from '../../../core/realtime.service';
@@ -76,6 +77,7 @@ import { ScheduleComponent } from '../../../shared/schedule';
 export class EventDetailComponent implements OnInit {
   private api = inject(ApiService);
   protected auth = inject(AuthService);
+  protected readonly checkInWindow = checkInWindow;
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private toast = inject(ToastService);

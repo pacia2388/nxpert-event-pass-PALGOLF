@@ -9,7 +9,7 @@ from app.core.exceptions import CheckInNotFoundError
 from app.services.recognition_service import FaceRecognition
 from app.services.track_state import RecognitionEvent
 
-CAMERA_FACE_REPEAT_SECONDS = 3.0
+CAMERA_RESULT_REPEAT_SECONDS = 3.0
 
 
 class CheckInSource(StrEnum):
@@ -52,8 +52,8 @@ class PhotoFaceCheckIn:
 class CheckInService:
     """Turns identifications into check-ins (queued for the TV): only matched people.
 
-    A visible matched face can queue another result three seconds after its last result.
-    QR and photo repeats still use the longer cooldown measured from the last sighting.
+    A visible matched face or QR pass can queue another result three seconds after its last result.
+    Photo repeats use a separate cooldown measured from the last sighting.
 
     The live camera checks people in only while TV mode is open, that is, while a TV has
     called `mark_display_active` within heartbeat_seconds. Several people identified in
@@ -74,7 +74,7 @@ class CheckInService:
         self._lock = threading.Lock()
         self._check_ins: list[CheckIn] = []
         self._last_seen_at: dict[str, float] = {}
-        self._last_face_result_at: dict[str, float] = {}
+        self._last_camera_result_at: dict[str, float] = {}
         self._session_id = uuid.uuid4().hex
         self._next_sequence = 1
 
@@ -108,8 +108,8 @@ class CheckInService:
         """Queue a QR pass seen by the live camera, as person "q{token}".
 
         The engine can't tell who the pass belongs to; the TV asks the backend, which
-        validates the token. Same rules as faces: only while TV mode is open; a pass held in view
-        is queued once, and again after it's been out of view for repeat_seconds.
+        validates the token. While TV mode is open, a pass held in view can queue another result
+        three seconds after its last result.
         """
         if not self.is_display_active:
             return None
@@ -155,14 +155,14 @@ class CheckInService:
                 raise CheckInNotFoundError(f"No check-in with sequence {sequence}.")
             self._check_ins.remove(check_in)
             self._last_seen_at.pop(check_in.person_id, None)
-            self._last_face_result_at.pop(check_in.person_id, None)
+            self._last_camera_result_at.pop(check_in.person_id, None)
 
     def reset(self) -> None:
         """Start a new session: clear the queue and let everyone check in again."""
         with self._lock:
             self._check_ins.clear()
             self._last_seen_at.clear()
-            self._last_face_result_at.clear()
+            self._last_camera_result_at.clear()
             self._session_id = uuid.uuid4().hex
             self._next_sequence = 1
 
@@ -176,9 +176,10 @@ class CheckInService:
     ) -> CheckIn | None:
         now = self._clock()
         with self._lock:
-            if source is CheckInSource.CAMERA:
-                last = self._last_face_result_at.get(person_id)
-                if last is not None and now - last < CAMERA_FACE_REPEAT_SECONDS:
+            live = source in (CheckInSource.CAMERA, CheckInSource.QR)
+            if live:
+                last = self._last_camera_result_at.get(person_id)
+                if last is not None and now - last < CAMERA_RESULT_REPEAT_SECONDS:
                     return None
             else:
                 last = self._last_seen_at.get(person_id)
@@ -187,8 +188,8 @@ class CheckInService:
                     return None
 
             self._last_seen_at[person_id] = now
-            if source is CheckInSource.CAMERA:
-                self._last_face_result_at[person_id] = now
+            if live:
+                self._last_camera_result_at[person_id] = now
             check_in = CheckIn(
                 sequence=self._next_sequence,
                 person_id=person_id,

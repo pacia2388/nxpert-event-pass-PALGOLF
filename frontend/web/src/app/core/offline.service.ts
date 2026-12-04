@@ -219,6 +219,15 @@ export class OfflineService {
           merged,
           await firstValueFrom(this.api.getOfflinePhotos(eventId, keys.slice(i, i + PHOTO_BATCH))),
         );
+      const presentation = merged.event.presentationImages ?? [];
+      const cachedSlides = new Map<string, string>();
+      for (const [i, file] of (merged.presentationFiles ?? []).entries()) {
+        const image =
+          presentation[i] ?? cachedSlides.get(file) ?? (await this.presentationImage(file));
+        presentation[i] = image;
+        cachedSlides.set(file, image);
+      }
+      merged.event.presentationImages = presentation;
       const change =
         answer.faceData &&
         (await this.offlineFace.mergeTemplates(
@@ -234,6 +243,17 @@ export class OfflineService {
       if (mode !== 'background') throw err;
       return saved;
     }
+  }
+
+  /** Use the original file bytes in the portable offline bundle, including GIF animation. */
+  async presentationImage(file: string): Promise<string> {
+    const blob = await firstValueFrom(this.api.getPresentationImage(file));
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(new Error('Could not read the presentation image.'));
+      reader.readAsDataURL(blob);
+    });
   }
 
   // ---- Event data file (.nxdata) ----

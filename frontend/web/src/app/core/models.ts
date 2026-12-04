@@ -167,6 +167,8 @@ export interface AppNotification {
   link?: string;
 }
 
+export type TvBannerTransition = 'None' | 'Fade' | 'Slide';
+
 // ---- Local bundle (mirrors the backend OfflineBundleDto) ----
 export interface OfflineEvent {
   id: number;
@@ -179,6 +181,8 @@ export interface OfflineEvent {
   status: string;
   isPublicLinkEnabled: boolean;
   bannerImage: string | null;
+  presentationImages?: (string | null)[] | null;
+  tvBannerTransition?: TvBannerTransition | null;
   verifyOnly?: boolean; // missing in bundles downloaded before verify-only existed
 }
 export interface OfflineSession {
@@ -220,6 +224,7 @@ export interface OfflineBundle {
   since?: string | null;
   tokens?: string[] | null;
   bannerVersion?: string | null;
+  presentationFiles?: string[] | null;
   etag?: string | null; // kept with the saved copy, for the next refresh
 }
 
@@ -481,6 +486,8 @@ export interface EventDto {
   isFull: boolean;
   formFields: FormFieldDef[];
   bannerImage: string | null;
+  presentationFiles?: string[] | null;
+  tvBannerTransition?: TvBannerTransition | null;
   welcomeMessage: string | null;
   sessions: SessionDto[];
   registrationFees: string | null;
@@ -536,6 +543,8 @@ export interface EventUpsert {
   capacity: number | null;
   formFields: FormFieldDef[];
   bannerImage: string | null;
+  presentationFiles?: string[] | null;
+  tvBannerTransition?: TvBannerTransition | null;
   welcomeMessage: string | null;
   sessions: SessionUpsert[];
   registrationFees: string | null;

@@ -116,7 +116,7 @@ public record KitClaimedNotice(
 public record OfflineEventDto(
     int Id, string Title, string PublicSlug, string? WelcomeMessage, DateTime StartsAt,
     DateTime EndsAt, string Venue, string Status, bool IsPublicLinkEnabled, string? BannerImage,
-    bool VerifyOnly = false);
+    bool VerifyOnly = false, string? TvBannerTransition = null);
 public record OfflineSessionDto(
     int Id, string Title, DateTime StartsAt, DateTime EndsAt, string? Venue, int? Capacity);
 // Photos: inline data URLs only when the bundle is asked for with photos (first download, file
@@ -141,7 +141,7 @@ public record OfflineBundleDto(
     OfflineEventDto Event, List<OfflineSessionDto> Sessions, List<OfflineMemberDto> Members,
     List<OfflineRegDto> Registrations, List<FormFieldDef> FormFields, DateTime GeneratedAt,
     OfflineFaceDataDto? FaceData = null, DateTime? Since = null, List<string>? Tokens = null,
-    string? BannerVersion = null);
+    string? BannerVersion = null, List<string>? PresentationFiles = null);
 
 // For the face engine: an event's saved templates (FaceEngineController), changed people only with since.
 public record FaceEngineTemplatePerson(string PersonId, string Name, string PhotoHash, string EmbeddingModel, List<float[]> Templates);
@@ -214,7 +214,7 @@ public record EventUpsertRequest(
     bool NotifyOnKitClaim = false, List<MealUpsertRequest>? Meals = null,
     string? Format = null, string? MeetingUrl = null, string? Category = null,
     // Send every confirmed registrant a one-time feedback link after the event ends.
-    bool FeedbackForm = false);
+    bool FeedbackForm = false, List<string>? PresentationFiles = null, string? TvBannerTransition = null);
 
 public record EventDto(
     int Id, string Title, string Description, DateTime StartsAt, DateTime EndsAt,
@@ -229,7 +229,7 @@ public record EventDto(
     // A name from categories.json, or null (no category).
     string? Category = null,
     // The automatic post-event feedback form is on for this event.
-    bool FeedbackForm = false);
+    bool FeedbackForm = false, List<string>? PresentationFiles = null, string? TvBannerTransition = null);
 // Turn an event's verify-only mode on or off (scanner switch).
 public record VerifyOnlyRequest(bool Enabled);
 

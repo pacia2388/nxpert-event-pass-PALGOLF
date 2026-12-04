@@ -61,17 +61,18 @@ def test_face_repeat_window_counts_from_the_last_result() -> None:
     assert service.record_identification(_event("alice")).sequence == 2
 
 
-def test_qr_repeat_window_still_counts_from_the_last_sighting() -> None:
+def test_qr_repeats_every_three_seconds_while_held_in_view() -> None:
     clock = FakeClock()
     service = _open_tv_service(clock)
-    service.record_qr_code("pass")
-    for _ in range(3):
-        clock.now += 6
+    assert service.record_qr_code("pass").sequence == 1
+    for sequence in (2, 3):
+        for _ in range(2):
+            clock.now += 1
+            service.mark_display_active()
+            assert service.record_qr_code("pass") is None
+        clock.now += 1
         service.mark_display_active()
-        assert service.record_qr_code("pass") is None
-    clock.now += 11
-    service.mark_display_active()
-    assert service.record_qr_code("pass").sequence == 2
+        assert service.record_qr_code("pass").sequence == sequence
 
 
 def test_record_identification_while_tv_closed_checks_no_one_in() -> None:
@@ -188,7 +189,7 @@ def test_record_photo_reports_person_already_checked_in() -> None:
     assert [c.person_id for c in service.list_check_ins()] == ["alice", "bob"]
 
 
-def test_record_qr_code_queues_pass_once_while_held_in_view() -> None:
+def test_record_qr_code_suppresses_an_immediate_repeat() -> None:
     service = _open_tv_service()
     check_in = service.record_qr_code("abc-123")
     assert check_in is not None

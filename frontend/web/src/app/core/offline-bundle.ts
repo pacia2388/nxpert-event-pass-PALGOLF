@@ -33,11 +33,20 @@ export function mergeBundle(saved: OfflineBundle | null, answer: OfflineBundle):
   const registered = new Set([...regs.values()].map((r) => r.userId));
   for (const id of [...members.keys()]) if (!registered.has(id)) members.delete(id);
 
-  const keepBanner = !answer.event.bannerImage && saved?.bannerVersion === answer.bannerVersion;
+  const savedSlides = new Map<string, string>();
+  saved?.presentationFiles?.forEach((file, i) => {
+    const image = saved.event.presentationImages?.[i];
+    if (image) savedSlides.set(file, image);
+  });
+  const presentationFiles = answer.presentationFiles ?? [];
+  const keepCover = !!answer.bannerVersion && saved?.bannerVersion === answer.bannerVersion;
+
   return {
     event: {
       ...answer.event,
-      bannerImage: keepBanner ? (saved?.event.bannerImage ?? null) : answer.event.bannerImage,
+      bannerImage:
+        answer.event.bannerImage ?? (keepCover ? (saved?.event.bannerImage ?? null) : null),
+      presentationImages: presentationFiles.map((file) => savedSlides.get(file) ?? null),
     },
     sessions: answer.sessions,
     members: [...members.values()],
@@ -45,10 +54,11 @@ export function mergeBundle(saved: OfflineBundle | null, answer: OfflineBundle):
     formFields: answer.formFields,
     generatedAt: answer.generatedAt,
     bannerVersion: answer.bannerVersion ?? null,
+    presentationFiles,
   };
 }
 
-/** Photo keys still missing from a bundle ("u{userId}", "g{token}", "banner"), to fetch. */
+/** Photo keys still missing from a bundle, including the event banner. */
 export function missingPhotoKeys(b: OfflineBundle): string[] {
   const keys = b.members.filter((m) => m.photoVersion && !m.photoUrl).map((m) => `u${m.userId}`);
   for (const r of b.registrations)

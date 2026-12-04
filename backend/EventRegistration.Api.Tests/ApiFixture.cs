@@ -31,6 +31,7 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
     // Password given to users the tests create through the admin Users API.
     public const string UserPassword = "Passw0rd!";
 
+    private readonly string _presentationDirectory = Path.Combine(Path.GetTempPath(), $"event-presentation-tests-{Guid.NewGuid():N}");
     private readonly string _database = $"EventPassTests_{Guid.NewGuid():N}";
 
     /// <summary>
@@ -109,6 +110,7 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         // Added here, not with UseSetting, so it wins over the json file Program.cs adds later.
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
+            ["App:PresentationFilesDir"] = _presentationDirectory,
             ["UserFields:Department:Enabled"] = "false",
             ["UserFields:JobRole:Enabled"] = "false",
             ["UserFields:Gender:Enabled"] = "false",
@@ -138,6 +140,11 @@ public class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
     {
         using (var scope = Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureDeletedAsync();
+        if (Directory.Exists(_presentationDirectory))
+        {
+            foreach (var image in Directory.EnumerateFiles(_presentationDirectory)) File.Delete(image);
+            Directory.Delete(_presentationDirectory);
+        }
         if (File.Exists(ThemeFile)) File.Delete(ThemeFile);
         await base.DisposeAsync();
     }

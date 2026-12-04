@@ -1,10 +1,11 @@
-import { signal } from '@angular/core';
+import { ElementRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { NEVER, of } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { CheckInFaceMatcher } from '../../core/checkin-face-matcher.service';
 import { FaceDataNotices } from '../../core/face-data-notices';
+import { FaceService } from '../../core/face.service';
 import { EngineCheckIn, FaceEngineService } from '../../core/face-engine.service';
 import { OfflineBundle } from '../../core/models';
 import { OfflineService } from '../../core/offline.service';
@@ -15,6 +16,8 @@ import { FaceTvComponent } from './face-tv';
 
 describe('Face TV check-in', () => {
   const recognizeOnDevice = vi.fn();
+  const hasFace = vi.fn();
+  const faceUsable = signal(true);
   const checkIn = vi.fn();
   const localCheckIn = vi.fn();
   const preferBundle = signal(false);
@@ -22,6 +25,8 @@ describe('Face TV check-in', () => {
   let tv: FaceTvComponent;
   beforeEach(() => {
     recognizeOnDevice.mockReset();
+    hasFace.mockReset();
+    faceUsable.set(true);
     checkIn.mockReset().mockReturnValue(of({ status: 'valid' }));
     localCheckIn.mockReset().mockResolvedValue({ status: 'valid' });
     preferBundle.set(false);
@@ -44,6 +49,7 @@ describe('Face TV check-in', () => {
         { provide: TvBannerService, useValue: {} },
         { provide: ModelAutoDownload, useValue: {} },
         { provide: FaceDataNotices, useValue: { watch() {} } },
+        { provide: FaceService, useValue: { hasFace } },
         {
           provide: RealtimeService,
           useValue: {
@@ -58,7 +64,7 @@ describe('Face TV check-in', () => {
           useValue: {
             selectEvent() {},
             localOnly,
-            status: () => ({ usable: true }),
+            status: () => ({ usable: faceUsable() }),
             recognizeOnDevice,
           },
         },
@@ -88,6 +94,149 @@ describe('Face TV check-in', () => {
     expect(tv.faceBoxes()[1].status).toBe('unknown');
     await tv['recognizeLocally'](0);
     expect(tv.faceBoxes()).toEqual([]);
+  });
+
+  it('shows the banner after three seconds with no face and reveals the view on click', () => {
+    vi.useFakeTimers();
+    try {
+      TestBed.tick();
+      vi.advanceTimersByTime(3000);
+      expect(tv.bannerOnly()).toBe(false);
+
+      tv.eventBanner.set('data:image/png;base64,banner');
+      tv['setFaceBoxes']([], true);
+      TestBed.tick();
+      vi.advanceTimersByTime(3000);
+      expect(tv.bannerOnly()).toBe(false);
+
+      tv['setFaceBoxes']([]);
+      TestBed.tick();
+      vi.advanceTimersByTime(2999);
+      expect(tv.bannerOnly()).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(tv.bannerOnly()).toBe(true);
+      expect(tv.cameraOn()).toBe(true);
+
+      tv.revealDisplay();
+      TestBed.tick();
+      expect(tv.bannerOnly()).toBe(false);
+      expect(tv.operatorControlsVisible()).toBe(true);
+      vi.advanceTimersByTime(3000);
+      expect(tv.bannerOnly()).toBe(true);
+      expect(tv.operatorControlsVisible()).toBe(false);
+
+      tv['setFaceBoxes']([], true);
+      expect(tv.bannerOnly()).toBe(false);
+      TestBed.tick();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reveals the TV view for a detected face without an event face bundle', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    Object.defineProperties(video, {
+      videoWidth: { value: 640 },
+      readyState: { value: HTMLMediaElement.HAVE_CURRENT_DATA },
+    });
+    tv['cameraVideo'] = new ElementRef(video);
+    tv.eventBanner.set('data:image/png;base64,banner');
+    faceUsable.set(false);
+    hasFace.mockResolvedValue(false);
+    const run = tv['watchFacePresence'](0);
+    try {
+      TestBed.tick();
+      expect(tv.bannerOnly()).toBe(false);
+      await vi.advanceTimersByTimeAsync(400);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(tv.bannerOnly()).toBe(true);
+
+      hasFace.mockResolvedValueOnce(true);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(tv.bannerOnly()).toBe(false);
+      expect(recognizeOnDevice).not.toHaveBeenCalled();
+      expect(checkIn).not.toHaveBeenCalled();
+
+      hasFace.mockRejectedValue(new Error('Detector unavailable'));
+      await vi.advanceTimersByTimeAsync(400);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(tv.bannerOnly()).toBe(false);
+    } finally {
+      tv['cameraRun']++;
+      await vi.advanceTimersByTimeAsync(3000);
+      await run;
+      vi.useRealTimers();
+    }
+  });
+
+  it('loops the cached presentation separately from the event banner in standby and resets when scanning or a custom banner takes over', async () => {
+    vi.useFakeTimers();
+    try {
+      const load = vi.spyOn(
+        tv as unknown as { prepareSlide(source: string): Promise<boolean> },
+        'prepareSlide',
+      );
+      load.mockResolvedValue(true);
+      tv.eventBanner.set('data:cover');
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(tv.standbyFrames().map((frame) => frame.image)).toEqual(['data:cover']);
+      expect(load).not.toHaveBeenCalled();
+
+      tv['applyBundle']({
+        event: {
+          title: 'Event',
+          bannerImage: 'data:cover',
+          presentationImages: ['data:first', 'data:second'],
+          tvBannerTransition: 'Slide',
+        },
+      } as OfflineBundle);
+      tv.cameraOn.set(false);
+      TestBed.tick();
+      expect(tv.standbyFrames()[0].image).toBe('data:first');
+      expect(tv.eventBanner()).toBe('data:cover');
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(load).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(tv.standbyFrames().map(({ image, phase }) => [image, phase])).toEqual([
+        ['data:first', 'outgoing'],
+        ['data:second', 'incoming'],
+      ]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(tv.standbyFrames().at(-1)?.image).toBe('data:first');
+
+      tv.customBanner.set({ eventId: 1, image: 'data:custom', name: 'Custom' });
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(tv.standbyFrames().map((frame) => frame.image)).toEqual(['data:custom']);
+      tv.customBanner.set(null);
+      tv.cameraOn.set(true);
+      tv['setFaceBoxes']([], true);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(tv.standbyFrames().map((frame) => frame.image)).toEqual(['data:first']);
+
+      tv['setFaceBoxes']([]);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(tv.bannerOnly()).toBe(true);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(tv.standbyFrames().at(-1)).toEqual({
+        index: 1,
+        image: 'data:second',
+        phase: 'incoming',
+      });
+      tv.revealDisplay();
+      TestBed.tick();
+      expect(tv.standbyFrames()[0].image).toBe('data:first');
+      expect(tv.eventBanner()).toBe('data:cover');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows detection before identity is ready without confirming a check-in', async () => {
@@ -137,50 +286,60 @@ describe('Face TV check-in', () => {
     expect(localCheckIn).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the same visible face again after three seconds on the bundle', async () => {
-    vi.useFakeTimers();
-    try {
-      preferBundle.set(true);
-      tv['bundle'] = { registrations: [] } as unknown as OfflineBundle;
-      vi.spyOn(
-        tv as unknown as { loadAttendees(): Promise<void> },
-        'loadAttendees',
-      ).mockResolvedValue();
-      const checkedInAt = '2026-12-02T09:00:00Z';
-      localCheckIn
-        .mockResolvedValueOnce({ status: 'valid', checkedInAt })
-        .mockResolvedValueOnce({ status: 'already', checkedInAt });
-      recognizeOnDevice.mockResolvedValue([
-        { bbox: [40, 20, 120, 100], hit: { personId: 'gpass', name: 'Guest' } },
-      ]);
-      for (let frame = 0; frame < 3; frame++) await tv['recognizeLocally'](0);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(localCheckIn).toHaveBeenCalledTimes(1);
+  it.each(['face', 'QR'])(
+    'shows the same visible %s again after three seconds on the bundle',
+    async (mode) => {
+      vi.useFakeTimers();
+      try {
+        preferBundle.set(true);
+        tv['bundle'] = { registrations: [] } as unknown as OfflineBundle;
+        vi.spyOn(
+          tv as unknown as { loadAttendees(): Promise<void> },
+          'loadAttendees',
+        ).mockResolvedValue();
+        const checkedInAt = '2026-12-02T09:00:00Z';
+        localCheckIn
+          .mockResolvedValueOnce({ status: 'valid', checkedInAt })
+          .mockResolvedValueOnce({ status: 'already', checkedInAt });
+        recognizeOnDevice.mockResolvedValue([
+          { bbox: [40, 20, 120, 100], hit: { personId: 'gpass', name: 'Guest' } },
+        ]);
+        const readPass = async () => {
+          if (mode === 'QR') {
+            tv['addLocal']('qpass', 'QR pass');
+            return;
+          }
+          for (let frame = 0; frame < 3; frame++) await tv['recognizeLocally'](0);
+        };
+        await readPass();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(localCheckIn).toHaveBeenCalledTimes(1);
 
-      await vi.advanceTimersByTimeAsync(2999);
-      await tv['recognizeLocally'](0);
-      expect(localCheckIn).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(2999);
+        await readPass();
+        expect(localCheckIn).toHaveBeenCalledTimes(1);
 
-      await vi.advanceTimersByTimeAsync(1);
-      await tv['recognizeLocally'](0);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(localCheckIn).toHaveBeenCalledTimes(2);
-      expect(tv.current()?.result).toMatchObject({ status: 'already', checkedInAt });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+        await vi.advanceTimersByTimeAsync(1);
+        await readPass();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(localCheckIn).toHaveBeenCalledTimes(2);
+        expect(tv.current()?.result).toMatchObject({ status: 'already', checkedInAt });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
-  it('keeps one waiting face result per person and still admits the next person', () => {
+  it.each(['u', 'q'])('keeps one waiting result per %s identifier', (prefix) => {
     const sighting = (sequence: number, personId: string): EngineCheckIn => ({
       sequence,
       person: { person_id: personId, name: 'Guest', photo_url: '' },
       similarity: 1,
       checked_in_at: 0,
     });
-    const first = sighting(1, 'u1');
-    const repeat = sighting(2, 'u1');
-    const next = sighting(3, 'u2');
+    const first = sighting(1, prefix + '1');
+    const repeat = sighting(2, prefix + '1');
+    const next = sighting(3, prefix + '2');
     expect(tv['enqueueCheckIns']([first, repeat, next])).toEqual([first, next]);
     expect(tv.waiting().map((item) => item.sequence)).toEqual([1, 3]);
   });

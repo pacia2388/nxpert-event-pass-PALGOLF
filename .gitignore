@@ -31,3 +31,6 @@ Thumbs.db
 
 backend/EventRegistration.Api/mail-outgoing/
 backend/EventRegistration.APi/publish/
+
+# Uploaded event presentation files
+presentation-files/

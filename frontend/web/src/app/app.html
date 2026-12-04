@@ -120,6 +120,13 @@
     <span class="spacer"></span>
     <button mat-flat-button color="primary" (click)="update.reload()">Reload</button>
   </div>
+} @else if (update.installed()) {
+  <div class="install-banner" role="status">
+    <mat-icon class="install-icon">system_update</mat-icon>
+    <span class="install-text">A new version was installed in your system</span>
+    <span class="spacer"></span>
+    <button mat-flat-button color="primary" (click)="update.dismissInstalled()">OK</button>
+  </div>
 }
 
 @if (pwa.showBanner()) {

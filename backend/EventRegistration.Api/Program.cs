@@ -52,6 +52,7 @@ builder.Services.AddSingleton(emailSettings);
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<EmailService>();
 builder.Services.AddSingleton<EmailFileStore>();
+builder.Services.AddSingleton<PresentationFileStore>();
 // Composed invitation / mail-plan emails with their attachments live in their own folder for as
 // long as they are needed (never the 26 h retry cleanup).
 builder.Services.AddKeyedSingleton("outgoing", (sp, _) => EmailFileStore.Outgoing(
