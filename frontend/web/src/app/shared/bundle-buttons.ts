@@ -1,4 +1,4 @@
-import { Component, afterNextRender, inject, input, output } from '@angular/core';
+import { Component, afterNextRender, inject, input, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatDividerModule } from '@angular/material/divider';
@@ -31,15 +31,23 @@ import { faceLog } from '../core/face-log';
           mat-stroked-button
           class="bb-main"
           (click)="downloadAll()"
-          matTooltip="Save this event's data and the face engine in this browser, for check-in when the internet is down or slow"
+          [matTooltip]="
+            modelStatus() ||
+            'Save this event’s data and the face engine in this browser, for check-in when the internet is down or slow'
+          "
         >
-          <mat-icon>cloud_download</mat-icon> Download event bundle
+          <mat-icon [class.bb-model-alert]="modelStatus()">{{
+            modelStatus() ? 'error' : 'cloud_download'
+          }}</mat-icon>
+          Download event bundle
         </button>
         <button
           mat-stroked-button
           class="bb-more"
           [matMenuTriggerFor]="downloadMenu"
-          aria-label="More download options"
+          [attr.aria-label]="
+            modelStatus() ? 'More download options. ' + modelStatus() : 'More download options'
+          "
         >
           <mat-icon>arrow_drop_down</mat-icon>
         </button>
@@ -55,15 +63,15 @@ import { faceLog } from '../core/face-log';
             >
           </span>
         </button>
-        <button mat-menu-item (click)="downloadModelFile()">
-          <mat-icon>memory</mat-icon> Download face engine model
+        <button mat-menu-item [class.bb-model-action]="modelStatus()" (click)="downloadModelFile()">
+          <mat-icon>memory</mat-icon> <span>Download face engine model</span>
         </button>
         <mat-divider />
         <button mat-menu-item (click)="eventFile.click()">
           <mat-icon>upload_file</mat-icon> Import bundle
         </button>
-        <button mat-menu-item (click)="modelFile.click()">
-          <mat-icon>memory</mat-icon> Import face engine model
+        <button mat-menu-item [class.bb-model-action]="modelStatus()" (click)="modelFile.click()">
+          <mat-icon>memory</mat-icon> <span>Import face engine model</span>
         </button>
       </mat-menu>
     } @else {
@@ -107,6 +115,17 @@ import { faceLog } from '../core/face-log';
     .bb-split {
       display: inline-flex;
     }
+    .bb-model-alert,
+    .bb-model-action mat-icon {
+      color: var(--mat-sys-error);
+    }
+    .bb-model-action {
+      background-color: color-mix(in srgb, var(--mat-sys-error) 10%, transparent);
+      box-shadow: inset 3px 0 var(--mat-sys-error);
+    }
+    .bb-model-action span {
+      font-weight: 600;
+    }
     .bb-main {
       border-top-right-radius: 0;
       border-bottom-right-radius: 0;
@@ -147,20 +166,41 @@ export class BundleButtonsComponent {
   changed = output<void>();
 
   private autoModel = inject(ModelAutoDownload);
+  protected readonly modelStatus = signal<string | null>(null);
+  private modelStatusCheck = 0;
 
   constructor() {
-    // First visit, or the engine has a newer model: download it (cancellable for a USB import).
-    afterNextRender(() => void this.autoModel.run().then((saved) => saved && this.changed.emit()));
+    afterNextRender(() => {
+      if (this.download()) {
+        void this.checkModelStatus();
+      } else {
+        void this.autoModel.run().then((saved) => saved && this.changed.emit());
+      }
+    });
+  }
+
+  private async checkModelStatus(): Promise<void> {
+    const check = ++this.modelStatusCheck;
+    const saved = await this.offlineFace.savedModel();
+    const message = !saved
+      ? 'The offline face engine is missing from this browser.'
+      : (await this.offlineFace.modelOutdated())
+        ? 'The offline face engine is outdated.'
+        : null;
+    if (check === this.modelStatusCheck) this.modelStatus.set(message);
   }
 
   // Returns true when the job was cancelled.
   private async run(
     title: string,
     job: (p: BundleProgress, s: AbortSignal) => Promise<string>,
-    note?: string,
+    updatesModel = false,
   ): Promise<boolean> {
-    const r = await runBundleJob(this.dialog, title, job, note);
-    if (r.ok) this.toast.success(r.message, 6000);
+    const r = await runBundleJob(this.dialog, title, job);
+    if (r.ok) {
+      this.toast.success(r.message, 6000);
+      if (updatesModel && this.download()) void this.checkModelStatus();
+    }
     faceLog[r.ok ? 'info' : 'warn'](
       `${title} (event ${this.eventId()}): ${r.ok ? 'done' : 'stopped'} — ${r.message}`,
     );
@@ -169,15 +209,19 @@ export class BundleButtonsComponent {
   }
 
   downloadAll(): Promise<boolean> {
-    return this.run('Download event bundle', async (p, signal) => {
-      p.step('Checking for event data changes…');
-      await this.offline.refreshBundle(this.eventId(), 'sync');
-      p.done('Local event data is up to date.');
-      const downloaded = await downloadModelStep(this.offlineFace, p, signal);
-      return downloaded
-        ? 'Local event data is up to date. Face engine model updated.'
-        : 'Local event data and face engine model are up to date.';
-    });
+    return this.run(
+      'Download event bundle',
+      async (p, signal) => {
+        p.step('Checking for event data changes…');
+        await this.offline.refreshBundle(this.eventId(), 'sync');
+        p.done('Local event data is up to date.');
+        const downloaded = await downloadModelStep(this.offlineFace, p, signal);
+        return downloaded
+          ? 'Local event data is up to date. Face engine model updated.'
+          : 'Local event data and face engine model are up to date.';
+      },
+      true,
+    );
   }
 
   downloadEventDataFile(): Promise<boolean> {
@@ -196,14 +240,18 @@ export class BundleButtonsComponent {
   }
 
   downloadModelFile(): Promise<boolean> {
-    return this.run('Download face engine model', async (p, signal) => {
-      await downloadModelStep(this.offlineFace, p, signal, true);
-      p.step('Preparing the file…');
-      const file = await this.offlineFace.exportModelFile();
-      if (!file) throw new Error('Not downloaded yet — connect to the server first.');
-      saveFile(file.blob, file.name);
-      return `Face engine model saved as ${file.name}.`;
-    });
+    return this.run(
+      'Download face engine model',
+      async (p, signal) => {
+        await downloadModelStep(this.offlineFace, p, signal, true);
+        p.step('Preparing the file…');
+        const file = await this.offlineFace.exportModelFile();
+        if (!file) throw new Error('Not downloaded yet — connect to the server first.');
+        saveFile(file.blob, file.name);
+        return `Face engine model saved as ${file.name}.`;
+      },
+      true,
+    );
   }
 
   async importEventData(ev: Event): Promise<void> {
@@ -230,16 +278,20 @@ export class BundleButtonsComponent {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    await this.run('Import face engine model', async (p) => {
-      const model = await this.offlineFace.importModelFile(file, (loaded, total) => {
-        const pct = total ? Math.floor((loaded / total) * 100) : null;
-        p.step(`Reading ${file.name} ${pct ?? 0} %`, pct);
-      });
-      p.done('Face detector: imported and checked');
-      const status = await this.offlineFace.status(this.eventId());
-      return status.mismatch
-        ? `Face engine ${model} imported. The saved event data was made with another model: download or import it again.`
-        : `Face engine ${model} imported.`;
-    });
+    await this.run(
+      'Import face engine model',
+      async (p) => {
+        const model = await this.offlineFace.importModelFile(file, (loaded, total) => {
+          const pct = total ? Math.floor((loaded / total) * 100) : null;
+          p.step(`Reading ${file.name} ${pct ?? 0} %`, pct);
+        });
+        p.done('Face detector: imported and checked');
+        const status = await this.offlineFace.status(this.eventId());
+        return status.mismatch
+          ? `Face engine ${model} imported. The saved event data was made with another model: download or import it again.`
+          : `Face engine ${model} imported.`;
+      },
+      true,
+    );
   }
 }

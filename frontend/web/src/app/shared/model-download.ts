@@ -35,7 +35,7 @@ export async function downloadModelStep(
 }
 
 /**
- * Opening the event page, scanner or TV: when this PC has no face engine model yet, or an older
+ * Opening the scanner or TV: when this PC has no face engine model yet, or an older
  * version than the engine's, download it right away. Cancel stops it, e.g. to import a prepared
  * .nxface file from a USB stick instead (slow venue internet).
  */
