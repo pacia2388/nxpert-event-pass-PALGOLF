@@ -183,6 +183,8 @@ export interface OfflineEvent {
   bannerImage: string | null;
   presentationImages?: (string | null)[] | null;
   tvBannerTransition?: TvBannerTransition | null;
+  defaultCheckInImageFile?: string | null;
+  defaultCheckInImage?: string | null;
   verifyOnly?: boolean; // missing in bundles downloaded before verify-only existed
 }
 export interface OfflineSession {
@@ -211,6 +213,8 @@ export interface OfflineReg {
   checkedInAt: string | null;
   displayPicture?: string | null; // the guest's display photo (never the face capture)
   photoVersion?: string | null; // a guest's display photo version
+  checkInImageFile?: string | null;
+  showOverlay?: boolean;
 }
 export interface OfflineBundle {
   event: OfflineEvent;
@@ -225,6 +229,7 @@ export interface OfflineBundle {
   tokens?: string[] | null;
   bannerVersion?: string | null;
   presentationFiles?: string[] | null;
+  checkInImages?: Record<string, string>;
   etag?: string | null; // kept with the saved copy, for the next refresh
 }
 
@@ -488,6 +493,7 @@ export interface EventDto {
   bannerImage: string | null;
   presentationFiles?: string[] | null;
   tvBannerTransition?: TvBannerTransition | null;
+  defaultCheckInImageFile?: string | null;
   welcomeMessage: string | null;
   sessions: SessionDto[];
   registrationFees: string | null;
@@ -545,6 +551,7 @@ export interface EventUpsert {
   bannerImage: string | null;
   presentationFiles?: string[] | null;
   tvBannerTransition?: TvBannerTransition | null;
+  defaultCheckInImageFile?: string | null;
   welcomeMessage: string | null;
   sessions: SessionUpsert[];
   registrationFees: string | null;
@@ -630,6 +637,19 @@ export interface CheckInResult {
   welcomeMessage: string | null;
   photoUrl: string | null;
   sessionTitle: string | null;
+  checkInImageFile?: string | null;
+  showOverlay?: boolean;
+}
+
+export interface CheckInImageSettings {
+  checkInImageFile: string | null;
+  showOverlay: boolean;
+}
+
+export interface CheckInImageAttendee extends CheckInImageSettings {
+  registrationId: number;
+  fullName: string;
+  photoUrl: string | null;
 }
 
 export interface AttendeeDto {

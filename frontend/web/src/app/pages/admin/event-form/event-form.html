@@ -122,6 +122,53 @@
         />
       </section>
 
+      <section class="banner-editor" aria-labelledby="check-in-image-heading">
+        <h2 id="check-in-image-heading">Default check-in image</h2>
+        <span class="muted banner-help">Shown during face and QR check-in on Face TV.</span>
+        @if (defaultCheckInImage()?.preview; as preview) {
+          <div class="banner-preview">
+            <img [src]="preview" alt="Default check-in image preview" />
+          </div>
+        }
+        <div class="banner-actions">
+          <button
+            type="button"
+            mat-stroked-button
+            [disabled]="defaultCheckInImageBusy()"
+            (click)="checkInImageInput.click()"
+          >
+            <mat-icon>image</mat-icon>
+            {{
+              defaultCheckInImageBusy()
+                ? 'Uploading…'
+                : defaultCheckInImage()
+                  ? 'Replace image'
+                  : 'Upload image'
+            }}
+          </button>
+          @if (defaultCheckInImage()) {
+            <button
+              type="button"
+              mat-button
+              [disabled]="defaultCheckInImageBusy()"
+              (click)="removeDefaultCheckInImage()"
+            >
+              <mat-icon>delete</mat-icon> Remove image
+            </button>
+          }
+        </div>
+        @if (defaultCheckInImageError()) {
+          <p class="error-text field-error" role="alert">{{ defaultCheckInImageError() }}</p>
+        }
+        <input
+          #checkInImageInput
+          type="file"
+          accept="image/*,.gif"
+          hidden
+          (change)="onDefaultCheckInImageSelected($event)"
+        />
+      </section>
+
       <mat-form-field appearance="outline" class="full-width">
         <mat-label>Title</mat-label>
         <input
@@ -961,7 +1008,9 @@
           mat-flat-button
           color="primary"
           type="submit"
-          [disabled]="saving() || bannerBusy() || presentationBusy() || !isValid"
+          [disabled]="
+            saving() || bannerBusy() || presentationBusy() || defaultCheckInImageBusy() || !isValid
+          "
           [attr.aria-busy]="saving()"
         >
           @if (saving()) {

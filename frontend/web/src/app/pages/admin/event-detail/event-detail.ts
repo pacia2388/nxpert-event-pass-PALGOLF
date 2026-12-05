@@ -38,6 +38,7 @@ import {
   MealStubDetailDto,
 } from '../../../core/models';
 import { ImageViewerDialogComponent } from '../../../shared/image-viewer/image-viewer-dialog';
+import { CheckInImageDialogComponent } from './check-in-image-dialog';
 import { KitClaimDialogComponent, KitClaimResult } from '../../../shared/kit-claim-dialog';
 import { ViberBroadcastDialogComponent } from '../../../shared/viber-broadcast-dialog';
 import { BundleButtonsComponent } from '../../../shared/bundle-buttons';
@@ -1294,6 +1295,17 @@ export class EventDetailComponent implements OnInit {
   copyLink(): void {
     navigator.clipboard?.writeText(this.publicUrl());
     this.toast.success('Registration link copied.');
+  }
+
+  editCheckInImages(): void {
+    const event = this.event();
+    const registrationIds = this.selectedAttendeeRows().map((row) => row.registrationId);
+    if (!this.auth.isAdmin() || !event || !registrationIds.length) return;
+    this.dialog.open(CheckInImageDialogComponent, {
+      data: { eventId: event.id, eventTitle: event.title, registrationIds },
+      width: '800px',
+      maxWidth: '96vw',
+    });
   }
 
   exportCsv(): void {

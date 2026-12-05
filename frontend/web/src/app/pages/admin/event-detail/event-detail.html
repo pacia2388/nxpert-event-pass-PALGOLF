@@ -333,6 +333,15 @@
                 >
                   <mat-icon>print</mat-icon> Print QR
                 </button>
+                @if (auth.isAdmin()) {
+                  <button
+                    mat-stroked-button
+                    (click)="editCheckInImages()"
+                    [disabled]="selectedAttendeeRows().length === 0"
+                  >
+                    <mat-icon>image</mat-icon> Check-in image
+                  </button>
+                }
               </div>
 
               <div class="action-group">

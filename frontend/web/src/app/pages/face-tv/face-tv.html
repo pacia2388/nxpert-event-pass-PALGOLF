@@ -1,12 +1,16 @@
+@let artwork = activeArtwork();
+@let activeAttendance = attendanceOverlay();
 <div
   class="layout"
-  [class.side-closed]="!sideOpen()"
+  [class.side-closed]="!attendanceVisible()"
   [class.operator-controls-visible]="operatorControlsVisible()"
   [inert]="bannerOnly()"
-  (pointerdown)="revealDisplay()"
+  (pointerdown)="!artwork && revealDisplay()"
 >
-  <!-- The event banner fills the whole screen: behind the idle stage and the glass attendee panel. -->
-  @if (eventBanner(); as banner) {
+  @let checkInBackground = spotlightBackground();
+  @if (checkInBackground) {
+    <img class="spotlight-background" [src]="checkInBackground" alt="" />
+  } @else if (eventBanner(); as banner) {
     @if (bannerFit() === 'contain') {
       <img class="stage-backdrop backdrop-blur" [src]="banner" alt="" />
     }
@@ -16,41 +20,73 @@
     <!-- One entry, keyed by sequence: each person gets a fresh view, so the animations restart. -->
     @for (item of shown(); track item.sequence) {
       @let view = spotlight()!;
-      <section [class]="'spotlight tone-' + view.tone" aria-live="assertive">
-        @if (item.photo) {
-          <img class="spotlight-photo" [src]="item.photo" [alt]="'Photo of ' + item.name" />
-        } @else {
-          <span class="spotlight-photo spotlight-initials" aria-hidden="true">{{
-            initials(item.name)
-          }}</span>
-        }
-        @if (view.kicker) {
-          <p class="kicker">{{ view.kicker }}</p>
-        }
-        <h1 class="spotlight-name">{{ item.name }}</h1>
-        @if (view.chips.length) {
-          <div class="chips">
-            @for (chip of view.chips; track chip) {
-              <span class="chip-pill">{{ chip }}</span>
-            }
+      @if (artwork) {
+        <section
+          class="participant-artwork"
+          [class.artwork-only]="artworkOnly()"
+          aria-live="polite"
+        >
+          <div class="artwork-frame">
+            <div class="artwork-image">
+              <img [src]="artwork" [alt]="'Check-in artwork for ' + item.name" />
+              @if (!artworkOnly()) {
+                <div class="progress artwork-progress" aria-hidden="true">
+                  <div
+                    class="progress-fill"
+                    [style.animation-duration.s]="artworkDisplaySeconds"
+                  ></div>
+                </div>
+              }
+            </div>
           </div>
-        }
-        @if (view.event) {
-          <p class="spotlight-event">{{ view.event }}</p>
-        }
-        @if (view.session) {
-          <p class="spotlight-event">
-            <strong>{{ view.session }}</strong>
-          </p>
-        }
-        <p class="status-badge">{{ view.badge }}</p>
-        <p class="spotlight-time">{{ view.note }}</p>
-        @if (item.result) {
-          <div class="progress">
-            <div class="progress-fill" [style.animation-duration.s]="displaySeconds()"></div>
-          </div>
-        }
-      </section>
+          @if (!artworkOnly()) {
+            <div class="artwork-details">
+              <h1>{{ item.name }}</h1>
+              <p [class]="'artwork-status tone-' + view.tone">{{ view.badge }}</p>
+            </div>
+          }
+        </section>
+      } @else {
+        <section
+          [class]="'spotlight tone-' + view.tone"
+          [class.has-background]="!!checkInBackground"
+          aria-live="assertive"
+        >
+          @if (item.photo) {
+            <img class="spotlight-photo" [src]="item.photo" [alt]="'Photo of ' + item.name" />
+          } @else {
+            <span class="spotlight-photo spotlight-initials" aria-hidden="true">{{
+              initials(item.name)
+            }}</span>
+          }
+          @if (view.kicker) {
+            <p class="kicker">{{ view.kicker }}</p>
+          }
+          <h1 class="spotlight-name">{{ item.name }}</h1>
+          @if (view.chips.length) {
+            <div class="chips">
+              @for (chip of view.chips; track chip) {
+                <span class="chip-pill">{{ chip }}</span>
+              }
+            </div>
+          }
+          @if (view.event) {
+            <p class="spotlight-event">{{ view.event }}</p>
+          }
+          @if (view.session) {
+            <p class="spotlight-event">
+              <strong>{{ view.session }}</strong>
+            </p>
+          }
+          <p class="status-badge">{{ view.badge }}</p>
+          <p class="spotlight-time">{{ view.note }}</p>
+          @if (item.result) {
+            <div class="progress">
+              <div class="progress-fill" [style.animation-duration.s]="displaySeconds()"></div>
+            </div>
+          }
+        </section>
+      }
     } @empty {
       <section class="idle">
         <p class="kicker">{{ eventWelcome() || 'Welcome to' }}</p>
@@ -68,6 +104,7 @@
     @if (cameraOn()) {
       <div
         class="camera-preview"
+        [inert]="!!artwork"
         [style.width.px]="cameraWidth()"
         [style.aspect-ratio]="cameraAspect()"
         [title]="frameStats()"
@@ -144,7 +181,7 @@
       </div>
     }
 
-    <div class="stage-status">
+    <div class="stage-status" [inert]="!!artwork">
       @if (cameraProblem()) {
         <p class="stage-problem" role="status">{{ cameraProblem() }}</p>
       }
@@ -166,7 +203,7 @@
       }
     </div>
 
-    <div class="stage-actions">
+    <div class="stage-actions" [inert]="!!artwork">
       <mat-icon
         class="net-status"
         [class]="'net-status ' + net().state"
@@ -222,7 +259,7 @@
         type="button"
         (click)="setCamera(false)"
         [disabled]="cameraSwitching()"
-        title="Pause check-in and show the standby banner"
+        title="Pause check-in and show the standby display"
       >
         Turn camera off
       </button>
@@ -234,27 +271,29 @@
     </div>
   </main>
 
-  @if (sideOpen()) {
+  @if (attendanceVisible()) {
     <aside class="side" aria-label="Attendees">
       <header class="side-head">
         <h2>Attendees</h2>
         <span class="side-count">
-          {{ checkedInCount() }} / {{ attendees().length }} checked in
+          {{ checkedInCount() }} / {{ attendeeRows().length }} checked in
         </span>
-        <button
-          type="button"
-          class="side-close"
-          (click)="sideOpen.set(false)"
-          aria-label="Close attendees"
-          title="Close"
-        >
-          &times;
-        </button>
+        @if (!activeAttendance) {
+          <button
+            type="button"
+            class="side-close"
+            (click)="sideOpen.set(false)"
+            aria-label="Close attendees"
+            title="Close"
+          >
+            &times;
+          </button>
+        }
       </header>
 
       <ol class="attendees">
         @for (row of attendeeRows(); track row.id) {
-          <li class="attendee">
+          <li class="attendee" [class.attendee-highlighted]="row.highlighted">
             <div class="attendee-text">
               <div class="name">{{ row.name }}</div>
               @if (row.detail) {
@@ -271,34 +310,49 @@
   }
 </div>
 
-<!-- Idle scanning and camera-off standby share the same full-screen banner. -->
-@if (!cameraOn() || bannerOnly()) {
-  <section class="standby banner-fade" aria-label="Standby display">
-    @for (frame of standbyFrames(); track frame.index) {
-      <div
-        [class]="'standby-frame ' + frame.phase"
-        [attr.aria-hidden]="frame.phase === 'outgoing' ? 'true' : null"
-      >
-        @if (bannerFit() === 'contain') {
-          <img class="standby-image backdrop-blur" [src]="frame.image" alt="" />
-        }
-        <img
-          [class]="'standby-image fit-' + bannerFit()"
-          [src]="frame.image"
-          [alt]="customBanner()?.name || eventTitle() + ' banner'"
-        />
-      </div>
-    } @empty {
-      <div class="idle standby-idle">
-        <p class="kicker">{{ eventWelcome() || 'Welcome to' }}</p>
-        @if (eventTitle()) {
-          <h1 class="idle-event">{{ eventTitle() }}</h1>
-        }
-        <h2>Check-in is paused</h2>
-        <p class="idle-hint">
-          Upload a banner to show here, or turn the camera on to resume check-in.
-        </p>
-      </div>
+<!-- Keep the video mounted between standby periods so it can resume in place. -->
+@let mp4 = mp4ShowUrl();
+@if (standbyVisible() || mp4) {
+  <section class="standby banner-fade" aria-label="Standby display" [hidden]="!standbyVisible()">
+    @if (mp4) {
+      <video
+        #mp4Player
+        class="standby-video"
+        [src]="mp4"
+        [muted]="true"
+        loop
+        playsinline
+        preload="metadata"
+        aria-label="MP4 Show"
+        (error)="dismissMp4Show()"
+      ></video>
+    } @else {
+      @for (frame of standbyFrames(); track frame.index) {
+        <div
+          [class]="'standby-frame ' + frame.phase"
+          [attr.aria-hidden]="frame.phase === 'outgoing' ? 'true' : null"
+        >
+          @if (bannerFit() === 'contain') {
+            <img class="standby-image backdrop-blur" [src]="frame.image" alt="" />
+          }
+          <img
+            [class]="'standby-image fit-' + bannerFit()"
+            [src]="frame.image"
+            [alt]="customBanner()?.name || eventTitle() + ' banner'"
+          />
+        </div>
+      } @empty {
+        <div class="idle standby-idle">
+          <p class="kicker">{{ eventWelcome() || 'Welcome to' }}</p>
+          @if (eventTitle()) {
+            <h1 class="idle-event">{{ eventTitle() }}</h1>
+          }
+          <h2>Check-in is paused</h2>
+          <p class="idle-hint">
+            Upload a banner to show here, or turn the camera on to resume check-in.
+          </p>
+        </div>
+      }
     }
 
     @if (bannerOnly()) {
@@ -324,44 +378,46 @@
           [title]="net().label"
           >{{ net().icon }}</mat-icon
         >
-        <div class="mode-switch" role="group" aria-label="Banner display">
-          @for (f of bannerFits; track f.value) {
-            <button
-              type="button"
-              [class.active]="bannerFit() === f.value"
-              [title]="f.hint"
-              [attr.aria-pressed]="bannerFit() === f.value"
-              (click)="setBannerFit(f.value)"
-            >
-              {{ f.label }}
-            </button>
-          }
-        </div>
-        <button
-          type="button"
-          [disabled]="!canEditBanner()"
-          (click)="bannerInput.click()"
-          title="PNG, JPEG or WebP up to 10 MB — saved on this device for this event"
-        >
-          {{ bannerBusy() ? 'Preparing…' : customBanner() ? 'Replace banner' : 'Upload banner' }}
-        </button>
-        @if (customBanner()) {
+        @if (!mp4) {
+          <div class="mode-switch" role="group" aria-label="Banner display">
+            @for (f of bannerFits; track f.value) {
+              <button
+                type="button"
+                [class.active]="bannerFit() === f.value"
+                [title]="f.hint"
+                [attr.aria-pressed]="bannerFit() === f.value"
+                (click)="setBannerFit(f.value)"
+              >
+                {{ f.label }}
+              </button>
+            }
+          </div>
           <button
             type="button"
             [disabled]="!canEditBanner()"
-            (click)="removeBanner()"
-            title="Use the event presentation or banner"
+            (click)="bannerInput.click()"
+            title="PNG, JPEG or WebP up to 10 MB — saved on this device for this event"
           >
-            Remove banner
+            {{ bannerBusy() ? 'Preparing…' : customBanner() ? 'Replace banner' : 'Upload banner' }}
           </button>
+          @if (customBanner()) {
+            <button
+              type="button"
+              [disabled]="!canEditBanner()"
+              (click)="removeBanner()"
+              title="Use the event banner as the fallback"
+            >
+              Remove banner
+            </button>
+          }
+          <input
+            #bannerInput
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            (change)="uploadBanner($event)"
+          />
         }
-        <input
-          #bannerInput
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          hidden
-          (change)="uploadBanner($event)"
-        />
         <button
           type="button"
           class="primary"

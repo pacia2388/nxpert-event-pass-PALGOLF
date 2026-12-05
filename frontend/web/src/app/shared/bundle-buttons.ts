@@ -227,15 +227,18 @@ export class BundleButtonsComponent {
   downloadEventDataFile(): Promise<boolean> {
     return this.run('Download event data', async (p) => {
       p.step('Downloading the complete event data…');
-      await this.offline.refreshBundle(this.eventId(), 'full');
-      const file = await this.offline.exportEventData(this.eventId());
+      const eventId = this.eventId();
+      const downloaded = await this.offline.refreshBundle(eventId, 'full');
+      const file = await this.offline.exportEventData(eventId, downloaded);
       if (!file) throw new Error('Not downloaded yet — connect to the server first.');
       saveFile(file.blob, file.name);
       const b = file.bundle;
       const faces = b.faceData?.people.length
         ? `, face data for ${b.faceData.people.length} people`
         : ', no face data';
-      return `Event data: ${b.members.length} members, ${b.registrations.length} registrations${faces} (~${Math.round(file.blob.size / 1024)} KB).`;
+      const images = Object.keys(b.checkInImages ?? {}).length;
+      const artwork = images ? `, ${images} check-in ${images === 1 ? 'image' : 'images'}` : '';
+      return `Event data: ${b.members.length} members, ${b.registrations.length} registrations${faces}${artwork} (~${Math.round(file.blob.size / 1024)} KB).`;
     });
   }
 

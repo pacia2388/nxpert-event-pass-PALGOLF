@@ -226,6 +226,7 @@
         }
       </span>
       <app-bundle-buttons [eventId]="eventId" (changed)="onBundleChanged()" />
+      <app-mp4-show-button [eventId]="eventId" />
       @if (offline.online() && offline.pending() > 0) {
         @if (offline.syncing()) {
           <button mat-stroked-button disabled>

@@ -102,6 +102,7 @@ public class AppDbContext : DbContext
         b.Entity<Registration>().HasQueryFilter(r => r.DeletedAt == null);
         b.Entity<MealStub>().HasQueryFilter(s => s.Registration!.DeletedAt == null);
         b.Entity<MealRedemption>().HasQueryFilter(m => m.Registration!.DeletedAt == null);
+        b.Entity<Registration>().Property(r => r.ShowOverlay).HasDefaultValue(true);
         // One active account-registration per user per (event, session). SessionId is NULL for
         // event-level registrations; guests (UserId NULL) and deleted rows are exempt via the filter.
         b.Entity<Registration>().HasIndex(r => new { r.EventId, r.SessionId, r.UserId })

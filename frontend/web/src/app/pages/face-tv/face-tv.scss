@@ -146,12 +146,87 @@
   background: var(--tone-bg);
   animation: enter 400ms ease-out;
 }
+.spotlight-background {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #120c0f;
+  pointer-events: none;
+}
+.participant-artwork {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: var(--surface-0);
+  color: var(--text-primary);
+  text-align: center;
+}
+.participant-artwork.artwork-only {
+  grid-template-rows: minmax(0, 1fr);
+}
+.artwork-frame {
+  container-type: size;
+  display: grid;
+  place-content: center;
+}
+.artwork-image img {
+  display: block;
+  max-width: 100cqw;
+  max-height: calc(100cqh - 6px);
+}
+.artwork-only .artwork-image img {
+  width: 100cqw;
+  height: 100cqh;
+  max-height: none;
+  object-fit: contain;
+}
+.artwork-details {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  column-gap: 1em;
+  padding: 1vmin 3vmin;
+  background: var(--surface-1);
+  overflow-wrap: anywhere;
+}
+.artwork-details h1,
+.artwork-details p {
+  margin: 0;
+  font-size: clamp(18px, 3vmin, 42px);
+  line-height: 1.35;
+}
+.artwork-details h1 {
+  font-weight: 700;
+}
+.artwork-status {
+  border-radius: 999px;
+  padding: 0.15em 0.65em;
+  color: var(--text-primary);
+  background: var(--surface-2);
+}
+.artwork-status.tone-good {
+  background: #187343;
+  color: #fff;
+}
+
+.spotlight.has-background {
+  // Shade the region behind the attendee details so the edges of the artwork stay visible.
+  background: radial-gradient(ellipse 56% 74% at center, rgb(0 0 0 / 70%) 35%, transparent 100%);
+  text-shadow:
+    0 2px 5px rgb(0 0 0 / 90%),
+    0 2px 14px rgb(0 0 0 / 75%);
+}
 .spotlight.tone-warn {
   --tone-bg: linear-gradient(160deg, #f9ab00, #d98e00);
 }
 // Yellow is light for white text, so the text gets a dark outline-like shadow to stay readable
 // across a room, and the progress bar is dark.
-.spotlight.tone-notice {
+.spotlight.tone-notice:not(.has-background) {
   --tone-bg: linear-gradient(160deg, #ffd600, #fbc02d);
   text-shadow:
     0 1px 3px rgb(0 0 0 / 65%),
@@ -268,6 +343,11 @@
   background: #fff;
   transform-origin: left;
   animation: drain linear forwards;
+}
+.progress.artwork-progress {
+  width: 100%;
+  margin: 0;
+  border-radius: 0;
 }
 
 .camera-preview {
@@ -541,6 +621,16 @@
   overflow: hidden;
   background: var(--surface-0);
 }
+.standby[hidden] {
+  display: none;
+}
+.standby-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 .standby-frame {
   position: absolute;
   inset: 0;
@@ -675,6 +765,15 @@
   &:last-child {
     border-bottom: 0;
   }
+}
+.attendee.attendee-highlighted {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-radius: 6px;
+  box-shadow: inset 3px 0 #84e8ad;
+  background-color: #30734e;
+  animation: attendee-blink 750ms step-end infinite;
 }
 .attendee-text {
   flex: 1;
@@ -815,6 +914,12 @@
     transform: scaleX(0);
   }
 }
+@keyframes attendee-blink {
+  50%,
+  100% {
+    background-color: #172a21;
+  }
+}
 
 @media (max-width: 900px) {
   .layout {
@@ -846,7 +951,8 @@
   .spotlight,
   .queue-tray,
   .queue-item,
-  .attendee {
+  .attendee,
+  .attendee.attendee-highlighted {
     animation: none;
   }
   .camera-face {
