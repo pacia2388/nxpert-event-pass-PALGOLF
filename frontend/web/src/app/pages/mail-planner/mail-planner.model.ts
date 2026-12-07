@@ -50,6 +50,8 @@ export interface MailPlan {
   /** Group members ticked off in the dialog; never mailed. */
   excluded?: string[];
   sendImmediately?: boolean;
+  /** Receivers listed openly in To; off = hidden from each other (BCC). */
+  showReceivers?: boolean;
 }
 
 /** A mail the signed-in user received, with the reminder they planned for it. */
@@ -96,6 +98,7 @@ export function toPlan(p: MailPlanDto): MailPlan {
     receivers: { groupIds: p.groupIds, emails: p.emails, cc: p.cc ?? [] },
     excluded: p.excludedEmails ?? [],
     sendImmediately: p.sendImmediately ?? false,
+    showReceivers: p.showReceivers ?? false,
   };
 }
 

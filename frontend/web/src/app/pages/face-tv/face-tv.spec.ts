@@ -44,6 +44,7 @@ describe('Face TV check-in', () => {
         {
           provide: OfflineService,
           useValue: {
+            online: () => false,
             preferBundle,
             localCheckIn,
             getBundle: vi.fn().mockResolvedValue(null),
@@ -66,6 +67,7 @@ describe('Face TV check-in', () => {
         {
           provide: CheckInFaceMatcher,
           useValue: {
+            release() {},
             selectEvent() {},
             localOnly,
             status: () => ({ usable: faceUsable() }),
@@ -133,6 +135,65 @@ describe('Face TV check-in', () => {
       expect(tv.bannerOnly()).toBe(false);
       TestBed.tick();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the camera window and attendees mounted across standby and check-in artwork', async () => {
+    vi.useFakeTimers();
+    const skipInit = vi.spyOn(FaceTvComponent.prototype, 'ngOnInit').mockImplementation(() => {});
+    const fixture = TestBed.createComponent(FaceTvComponent);
+    try {
+      const display = fixture.componentInstance;
+      display.scanMode.set('qr');
+      display.eventBanner.set('data:image/png;base64,banner');
+      display['liveAttendees'].set([
+        {
+          id: 'guest-pass',
+          token: 'guest-pass',
+          fullName: 'Guest',
+          sessionTitle: null,
+          checkedInAt: null,
+          confirmed: true,
+        },
+      ]);
+      fixture.detectChanges();
+      const root: HTMLElement = fixture.nativeElement;
+      const preview = root.querySelector('.camera-preview');
+      const feed = preview?.querySelector('video');
+      const attendees = root.querySelector('.attendees');
+      expect(feed).toBeTruthy();
+      expect(attendees?.textContent).toContain('Guest');
+
+      display['fallbackFaceDetected'].set(false);
+      fixture.detectChanges();
+      vi.advanceTimersByTime(3000);
+      fixture.detectChanges();
+      expect(root.querySelector('.standby:not([hidden])')).toBeTruthy();
+      expect(root.querySelector('.camera-preview video')).toBe(feed);
+      expect(root.querySelector('.attendees')).toBe(attendees);
+      expect(root.querySelector<HTMLElement>('.layout')?.inert).not.toBe(true);
+
+      display.current.set({
+        sequence: 1,
+        name: 'Guest',
+        photo: '',
+        checkInImage: 'data:image/png;base64,award',
+        result: { ...display['errorResult']('Guest', ''), status: 'valid', showOverlay: false },
+      });
+      fixture.detectChanges();
+      expect(root.querySelector('.participant-artwork.artwork-only')).toBeTruthy();
+      expect(root.querySelector('.camera-preview video')).toBe(feed);
+      expect(root.querySelector('.attendees')).toBe(attendees);
+
+      await display.setCamera(false);
+      fixture.detectChanges();
+      expect(root.querySelector('.camera-preview')).toBe(preview);
+      expect(preview?.querySelector('.camera-off')?.textContent).toBe('Camera off');
+      expect(root.querySelector('.attendees')).toBe(attendees);
+    } finally {
+      fixture.destroy();
+      skipInit.mockRestore();
       vi.useRealTimers();
     }
   });
@@ -231,10 +292,9 @@ describe('Face TV check-in', () => {
     expect(await tv['resolveCheckInImage'](result)).toBeUndefined();
   });
 
-  it('opens attendance for artwork and highlights the checked-in registration by token for three seconds', () => {
+  it('highlights the checked-in registration by token while the artwork shows for three seconds', () => {
     vi.useFakeTimers();
     try {
-      tv.sideOpen.set(false);
       tv.displaySeconds.set(8);
       tv['liveAttendees'].set(
         ['first', 'second'].map((token) => ({
@@ -260,7 +320,6 @@ describe('Face TV check-in', () => {
       });
       tv['startDisplayTimer']();
 
-      expect(tv.attendanceVisible()).toBe(true);
       expect(tv.attendeeRows().map(({ id, highlighted }) => [id, highlighted])).toEqual([
         ['second', true],
         ['first', false],
@@ -270,7 +329,6 @@ describe('Face TV check-in', () => {
       expect(tv.activeArtwork()).toBeTruthy();
       vi.advanceTimersByTime(1);
       expect(tv.activeArtwork()).toBeNull();
-      expect(tv.attendanceVisible()).toBe(false);
       expect(tv.attendeeRows().some((row) => row.highlighted)).toBe(false);
     } finally {
       vi.useRealTimers();
@@ -294,19 +352,15 @@ describe('Face TV check-in', () => {
       result,
     });
     expect(tv.artworkOnly()).toBe(true);
-    expect(tv.attendanceVisible()).toBe(false);
 
     tv.current.update((item) => ({ ...item!, checkInImage: undefined }));
     expect(tv.artworkOnly()).toBe(false);
     expect(tv.spotlightBackground()).toBe(theme);
     expect(tv.spotlight()?.badge).toBe('✓ Checked in');
-    expect(tv.attendanceVisible()).toBe(true);
     expect(tv.attendanceOverlay()).toBeNull();
 
-    tv.sideOpen.set(false);
     tv.current.update((item) => ({ ...item!, result: { ...result, showOverlay: true } }));
     expect(tv.activeArtwork()).toBeNull();
-    expect(tv.attendanceVisible()).toBe(true);
     expect(tv.attendeeRows()[0]).toMatchObject({ name: 'Guest', highlighted: true });
   });
 

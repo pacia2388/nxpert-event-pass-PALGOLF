@@ -194,10 +194,12 @@ public class EmailService
     /// Sends a stored email to one batch: To is shown for invitations, BCC for mail-plan batches.
     /// CC addresses appear on every batch but are delivered only when <paramref name="deliverCc"/>
     /// is true. An optional calendar invite is added for exactly this batch's recipients.
+    /// <paramref name="deliverTo"/>, when given, is exactly who gets this copy, whatever the headers show.
     /// </summary>
     public virtual async Task<DeliveryResult> SendStoredAsync(MimeMessage template,
         IReadOnlyCollection<string> to, IReadOnlyCollection<string> cc,
-        IReadOnlyCollection<string>? bcc = null, bool deliverCc = true, EmailAttachment? calendar = null)
+        IReadOnlyCollection<string>? bcc = null, bool deliverCc = true, EmailAttachment? calendar = null,
+        IReadOnlyCollection<string>? deliverTo = null)
     {
         using var buffer = new MemoryStream();
         await template.WriteToAsync(buffer);
@@ -226,13 +228,16 @@ public class EmailService
         // The envelope decides who SMTP really delivers to, independently of the visible headers:
         // hidden BCC receivers, never the CC copies on a later batch, and the recipients of a batch
         // whose CC is only shown.
-        var envelope = new List<string>();
-        if (msg.Bcc.Count > 0)
-            envelope.AddRange(msg.Bcc.Mailboxes.Select(m => m.Address));
-        if (!deliverCc)
-            envelope.AddRange(to);
-        else if (msg.Bcc.Count > 0 || msg.To.Count == 0)
-            envelope.AddRange(cc);
+        var envelope = deliverTo?.ToList() ?? [];
+        if (deliverTo is null)
+        {
+            if (msg.Bcc.Count > 0)
+                envelope.AddRange(msg.Bcc.Mailboxes.Select(m => m.Address));
+            if (!deliverCc)
+                envelope.AddRange(to);
+            else if (msg.Bcc.Count > 0 || msg.To.Count == 0)
+                envelope.AddRange(cc);
+        }
         IReadOnlyList<MailboxAddress>? delivery = envelope.Count == 0
             ? null
             : envelope.Distinct(StringComparer.OrdinalIgnoreCase).Select(a => new MailboxAddress("", a)).ToList();

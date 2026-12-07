@@ -1,12 +1,5 @@
 @let artwork = activeArtwork();
-@let activeAttendance = attendanceOverlay();
-<div
-  class="layout"
-  [class.side-closed]="!attendanceVisible()"
-  [class.operator-controls-visible]="operatorControlsVisible()"
-  [inert]="bannerOnly()"
-  (pointerdown)="!artwork && revealDisplay()"
->
+<div class="layout" [class.operator-controls-visible]="operatorControlsVisible()">
   @let checkInBackground = spotlightBackground();
   @if (checkInBackground) {
     <img class="spotlight-background" [src]="checkInBackground" alt="" />
@@ -16,7 +9,7 @@
     }
     <img [class]="'stage-backdrop fit-' + bannerFit()" [src]="banner" alt="" />
   }
-  <main class="stage">
+  <main class="stage" (pointerdown)="!artwork && !standbyVisible() && revealDisplay()">
     <!-- One entry, keyed by sequence: each person gets a fresh view, so the animations restart. -->
     @for (item of shown(); track item.sequence) {
       @let view = spotlight()!;
@@ -101,14 +94,13 @@
       </section>
     }
 
-    @if (cameraOn()) {
-      <div
-        class="camera-preview"
-        [inert]="!!artwork"
-        [style.width.px]="cameraWidth()"
-        [style.aspect-ratio]="cameraAspect()"
-        [title]="frameStats()"
-      >
+    <div
+      class="camera-preview"
+      [style.width.px]="cameraWidth()"
+      [style.aspect-ratio]="cameraAspect()"
+      [attr.title]="cameraOn() ? frameStats() : null"
+    >
+      @if (cameraOn()) {
         <video
           #cameraVideo
           autoplay
@@ -148,14 +140,17 @@
         <button
           type="button"
           class="camera-resize"
+          [inert]="!!artwork"
           aria-label="Resize camera preview"
           title="Drag to resize · double-click to reset"
           (pointerdown)="startCameraResize($event)"
           (dblclick)="resetCameraSize()"
           (keydown)="onCameraResizeKey($event)"
         ></button>
-      </div>
-    }
+      } @else {
+        <span class="camera-off">Camera off</span>
+      }
+    </div>
 
     @if (waiting().length) {
       <!-- Next up, left to right: new arrivals join on the right and move left as each is shown. -->
@@ -181,7 +176,7 @@
       </div>
     }
 
-    <div class="stage-status" [inert]="!!artwork">
+    <div class="stage-status" [inert]="!!artwork || standbyVisible()">
       @if (cameraProblem()) {
         <p class="stage-problem" role="status">{{ cameraProblem() }}</p>
       }
@@ -203,7 +198,7 @@
       }
     </div>
 
-    <div class="stage-actions" [inert]="!!artwork">
+    <div class="stage-actions" [inert]="!!artwork || standbyVisible()">
       <mat-icon
         class="net-status"
         [class]="'net-status ' + net().state"
@@ -263,51 +258,35 @@
       >
         Turn camera off
       </button>
-      @if (!sideOpen()) {
-        <button type="button" (click)="sideOpen.set(true)">Attendees</button>
-      }
       <button type="button" (click)="toggleFullscreen()">Fullscreen</button>
       <button type="button" (click)="exit()" [disabled]="exiting()">Exit</button>
     </div>
   </main>
 
-  @if (attendanceVisible()) {
-    <aside class="side" aria-label="Attendees">
-      <header class="side-head">
-        <h2>Attendees</h2>
-        <span class="side-count">
-          {{ checkedInCount() }} / {{ attendeeRows().length }} checked in
-        </span>
-        @if (!activeAttendance) {
-          <button
-            type="button"
-            class="side-close"
-            (click)="sideOpen.set(false)"
-            aria-label="Close attendees"
-            title="Close"
-          >
-            &times;
-          </button>
-        }
-      </header>
+  <aside class="side" aria-label="Attendees">
+    <header class="side-head">
+      <h2>Attendees</h2>
+      <span class="side-count">
+        {{ checkedInCount() }} / {{ attendeeRows().length }} checked in
+      </span>
+    </header>
 
-      <ol class="attendees">
-        @for (row of attendeeRows(); track row.id) {
-          <li class="attendee" [class.attendee-highlighted]="row.highlighted">
-            <div class="attendee-text">
-              <div class="name">{{ row.name }}</div>
-              @if (row.detail) {
-                <div class="detail">{{ row.detail }}</div>
-              }
-            </div>
-            <span [class]="'chip tone-' + row.tone">{{ row.label }}</span>
-          </li>
-        } @empty {
-          <li class="attendees-empty">No registrations yet.</li>
-        }
-      </ol>
-    </aside>
-  }
+    <ol class="attendees">
+      @for (row of attendeeRows(); track row.id) {
+        <li class="attendee" [class.attendee-highlighted]="row.highlighted">
+          <div class="attendee-text">
+            <div class="name">{{ row.name }}</div>
+            @if (row.detail) {
+              <div class="detail">{{ row.detail }}</div>
+            }
+          </div>
+          <span [class]="'chip tone-' + row.tone">{{ row.label }}</span>
+        </li>
+      } @empty {
+        <li class="attendees-empty">No registrations yet.</li>
+      }
+    </ol>
+  </aside>
 </div>
 
 <!-- Keep the video mounted between standby periods so it can resume in place. -->
@@ -359,7 +338,7 @@
       <button
         type="button"
         class="reveal-display"
-        aria-label="Show camera preview and controls"
+        aria-label="Show check-in controls"
         (click)="revealDisplay()"
       ></button>
     } @else {

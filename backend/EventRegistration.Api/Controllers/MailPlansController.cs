@@ -18,8 +18,6 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
     [FromKeyedServices("outgoing")] EmailFileStore outgoing) : ControllerBase
 {
     private const int MaxDays = 60;
-    private const int MaxEmails = 200;
-    private const int MaxCc = 50;
     private const int MaxGroups = 50;
     private const int MaxBodyText = 20_000;
     private const int MaxMobileText = 1000;
@@ -56,6 +54,7 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
                 GroupIdsJson = p.GroupIdsJson,
                 EmailsJson = p.EmailsJson,
                 CcJson = p.CcJson,
+                ShowReceivers = p.ShowReceivers,
                 CreatedByUserId = p.CreatedByUserId,
                 CreatedAt = p.CreatedAt,
                 UpdatedAt = p.UpdatedAt,
@@ -350,8 +349,6 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
         foreach (var raw in req.Emails ?? [])
             if (!MailRecipients.IsDomainPattern(raw) && InvitationMessageBuilder.Address(raw) is null)
                 return $"Check this address: {raw}";
-        if ((req.Emails?.Count ?? 0) > MaxEmails)
-            return $"Add at most {MaxEmails} email addresses per plan.";
         var emails = (await audience.ExpandAsync(req.Emails)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         var cc = new List<string>();
@@ -361,7 +358,6 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
             cc.Add(address);
         }
         cc = cc.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (cc.Count > MaxCc) return $"Add at most {MaxCc} CC addresses per plan.";
 
         var excluded = new List<string>();
         foreach (var raw in req.ExcludedEmails ?? [])
@@ -446,6 +442,7 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
         plan.GroupIdsJson = JsonSerializer.Serialize(groupIds);
         plan.EmailsJson = JsonSerializer.Serialize(emails);
         plan.CcJson = JsonSerializer.Serialize(cc);
+        plan.ShowReceivers = req.ShowReceivers;
         plan.ExcludedEmailsJson = JsonSerializer.Serialize(excluded);
         plan.SendImmediately = immediate;
         plan.SendAt = immediate ? now : null;
@@ -519,6 +516,7 @@ public class MailPlansController(AppDbContext db, MailPlanAudience audience, Mai
             groupIds = MailJson.List(p.GroupIdsJson),
             emails = MailJson.List(p.EmailsJson),
             cc = MailJson.List(p.CcJson),
+            p.ShowReceivers,
             excludedEmails = MailJson.List(p.ExcludedEmailsJson),
             p.SendImmediately,
             p.SendAt,

@@ -431,7 +431,7 @@ $muted: #64748b;
   }
   textarea {
     resize: vertical;
-    min-height: 110px;
+    min-height: 72px;
     line-height: 1.5;
   }
 }
@@ -440,6 +440,44 @@ $muted: #64748b;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+// "Email addresses" on the left, the show-receivers tick box on the right.
+.email-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+
+  .field-label {
+    margin-bottom: 0;
+  }
+}
+
+.show-receivers {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--pg-ink);
+  cursor: pointer;
+
+  input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+  }
+
+  .help-icon {
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+    color: var(--pg-ink-soft);
+    cursor: help;
+  }
 }
 
 .optional {

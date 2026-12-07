@@ -371,21 +371,39 @@
   @if (step() === 2) {
     <div class="pd-grid wide-side">
       <section class="pd-col">
-        <div class="field-label">Email addresses</div>
+        <div class="email-label-row">
+          <div class="field-label">Email addresses</div>
+          <label class="show-receivers">
+            <input
+              type="checkbox"
+              [checked]="showReceivers()"
+              (change)="showReceivers.set(!showReceivers())"
+            />
+            Show receivers to each other
+            <mat-icon
+              class="help-icon"
+              tabindex="0"
+              aria-label="What does this do?"
+              matTooltip="Chcked: Every receiver is listed in the 'To' line, so everyone sees who else got this email.
+              Un-checked: Receivers can't see each other. Leave it off for saved lists and large audiences."
+              matTooltipPosition="above"
+              >help_outline</mat-icon
+            >
+          </label>
+        </div>
         <div class="email-entry">
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>Receiver emails</mat-label>
             <textarea
               matInput
               [(ngModel)]="emailDraft"
-              rows="5"
+              rows="3"
               (keydown.control.enter)="addEmails()"
               (blur)="addEmails()"
               placeholder="Paste or type addresses, separated by commas, spaces or new lines"
             ></textarea>
             <mat-hint
-              >{{ emails().length }} / {{ emailsMax }} added · added automatically when you leave
-              the box</mat-hint
+              >{{ emails().length }} added · added automatically when you leave the box</mat-hint
             >
           </mat-form-field>
           <div class="email-entry-actions">
@@ -457,8 +475,8 @@
               }
             </mat-autocomplete>
             <mat-hint
-              >{{ cc().length }} / {{ ccMax }} · Enter, comma or Tab to add · CC is sent by email
-              and visible to receivers</mat-hint
+              >{{ cc().length }} · Enter, comma or Tab to add · CC is sent by email and visible to
+              receivers</mat-hint
             >
           </mat-form-field>
           <div class="event-hint">

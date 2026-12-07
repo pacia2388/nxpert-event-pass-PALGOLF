@@ -279,6 +279,7 @@ Derived registration state (not a column): **Pending** (ConfirmedAt NULL) → **
 | GroupIdsJson | max | | JSON array of audience group ids: **`all` · `admins` · `org:{organization}` · `level:{level}` · `event:{eventId}`** |
 | EmailsJson | max | | JSON array of typed addresses |
 | CcJson | max | | JSON array |
+| ShowReceivers | bit | | 1 = receivers listed openly in To; 0 (default) = hidden from each other (BCC) |
 | CreatedByUserId | int | | |
 | CreatedAt / UpdatedAt | datetimeoffset | | |
 | Version | rowversion | | |

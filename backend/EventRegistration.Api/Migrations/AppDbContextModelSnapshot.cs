@@ -212,9 +212,6 @@ namespace EventRegistration.Api.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<string>("PresentationFilesJson")
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<string>("BannerImage")
                         .HasColumnType("nvarchar(max)");
 
@@ -267,6 +264,9 @@ namespace EventRegistration.Api.Migrations
 
                     b.Property<bool>("NotifyOnKitClaim")
                         .HasColumnType("bit");
+
+                    b.Property<string>("PresentationFilesJson")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("PublicSlug")
                         .IsRequired()
@@ -633,6 +633,9 @@ namespace EventRegistration.Api.Migrations
                         .HasColumnType("datetimeoffset");
 
                     b.Property<bool>("SendImmediately")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShowReceivers")
                         .HasColumnType("bit");
 
                     b.Property<DateTimeOffset>("UpdatedAt")

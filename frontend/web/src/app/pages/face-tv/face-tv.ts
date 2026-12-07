@@ -300,9 +300,6 @@ export class FaceTvComponent implements OnInit, OnDestroy {
     const { status } = result;
     return status === 'valid' || status === 'already' || status === 'verified' ? result : null;
   });
-  readonly attendanceVisible = computed(
-    () => !this.artworkOnly() && (!!this.attendanceOverlay() || this.sideOpen()),
-  );
   readonly shown = computed(() => (this.current() ? [this.current()!] : []));
   readonly waiting = signal<TvItem[]>([]);
   readonly queuePreview = computed(() => this.waiting().slice(0, QUEUE_SLOTS));
@@ -384,9 +381,6 @@ export class FaceTvComponent implements OnInit, OnDestroy {
 
   // Width of the camera preview in px, set by dragging its corner; null uses the CSS default.
   readonly cameraWidth = signal<number | null>(loadCameraWidth());
-
-  // The attendee sidebar can be closed so the stage takes the full width.
-  readonly sideOpen = signal(true);
 
   // Turning the camera off releases the webcam and leaves the presentation on screen.
   readonly cameraOn = signal(true);
@@ -1430,11 +1424,7 @@ export class FaceTvComponent implements OnInit, OnDestroy {
 
   toggleFullscreen(): void {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else {
-      // Going fullscreen gives the stage the whole screen; "Attendees" brings the list back.
-      this.sideOpen.set(false);
-      document.documentElement.requestFullscreen().catch(() => {});
-    }
+    else document.documentElement.requestFullscreen().catch(() => {});
   }
 
   // The preview sits in the bottom-left corner, so dragging the handle up or right grows it.

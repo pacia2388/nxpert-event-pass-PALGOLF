@@ -43,8 +43,10 @@ public class MailPlan
     // Saved receiver lists (resolved when each day goes out) and typed-in addresses.
     public string GroupIdsJson { get; set; } = "[]";
     public string EmailsJson { get; set; } = "[]";
-    // Copied openly (Cc header) on each day's email; receivers themselves stay hidden (BCC).
+    // Copied openly (Cc header) on each day's email; receivers stay hidden (BCC) unless ShowReceivers.
     public string CcJson { get; set; } = "[]";
+    // Receivers listed openly in To (e.g. a greeting to a few people); off = bulk mail, hidden (BCC).
+    public bool ShowReceivers { get; set; }
     // Group members removed from the audience (ticked off in the plan dialog).
     public string ExcludedEmailsJson { get; set; } = "[]";
     // Send as soon as the scheduler's next tick runs, instead of waiting for a target day.
@@ -132,7 +134,7 @@ public record MailPlanRequest(string? Kind, string? EventName, string? Channel, 
     List<string>? GroupIds, List<string>? Emails, List<MailPlanSendInput>? Sends, string? Version,
     List<string>? Cc = null, List<string>? ExcludedEmails = null, bool SendImmediately = false,
     // Attachments already on the plan to keep (by file name); null keeps them all. One set for every day.
-    List<string>? KeepAttachments = null);
+    List<string>? KeepAttachments = null, bool ShowReceivers = false);
 public record MailEventNameRequest(string? Name);
 public record MailSavedCcRequest(string? Email);
 public record MailReminderRequest(DateTimeOffset? RemindAt);

@@ -329,6 +329,136 @@ public class MailDeliveryPhase3Tests(ApiFixture api)
     }
 
     [Fact]
+    public async Task A_plan_showing_receivers_lists_them_in_to()
+    {
+        var admin = await api.AdminAsync();
+        var boss = ApiFixture.NewEmail();
+        var deputy = ApiFixture.NewEmail();
+        var greeter = ApiFixture.NewEmail();
+        var res = await admin.PostAsync("/api/mail-plans", ApiFixture.MailForm(new
+        {
+            kind = "Announcement",
+            channel = "Email",
+            draft = false,
+            groupIds = Array.Empty<string>(),
+            emails = new[] { boss, deputy },
+            cc = new[] { greeter },
+            sends = new[] { new { id = (int?)null, sendAt = DateTimeOffset.UtcNow.AddDays(1), subject = Subject(), bodyHtml = "<p>Happy birthday</p>" } },
+            sendImmediately = true,
+            showReceivers = true,
+        }));
+        res.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        Assert.True(json.RootElement.GetProperty("showReceivers").GetBoolean());
+        var sendId = json.RootElement.GetProperty("sends")[0].GetProperty("id").GetInt32();
+
+        using (var scope = api.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<MailPlanDispatcher>().DispatchAsync(sendId);
+
+        // One message: both receivers visible in To (not hidden as BCC), the greeter in Cc.
+        var file = Assert.Single(ApiFixture.Sent("email", boss), f => f.EndsWith(".eml"));
+        var message = await MimeKit.MimeMessage.LoadAsync(file);
+        Assert.Equal([boss, deputy], message.To.Mailboxes.Select(m => m.Address));
+        Assert.Equal(greeter, Assert.Single(message.Cc.Mailboxes).Address);
+        Assert.Empty(message.Bcc);
+    }
+
+    // Records what the dispatcher asks for, then sends as usual (test folder).
+    private sealed class RecordingEmail(IServiceProvider sp) : EmailService(sp.GetRequiredService<EmailSettings>(),
+        NullLogger<EmailService>.Instance, sp.GetRequiredService<SettingsService>(),
+        sp.GetRequiredService<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>())
+    {
+        public List<(string[] To, string[] Cc, string[] Bcc, string[]? DeliverTo)> Sends { get; } = [];
+
+        public override Task<DeliveryResult> SendStoredAsync(MimeMessage template, IReadOnlyCollection<string> to,
+            IReadOnlyCollection<string> cc, IReadOnlyCollection<string>? bcc = null, bool deliverCc = true,
+            EmailAttachment? calendar = null, IReadOnlyCollection<string>? deliverTo = null)
+        {
+            Sends.Add(([.. to], [.. cc], [.. bcc ?? []], deliverTo?.ToArray()));
+            return base.SendStoredAsync(template, to, cc, bcc, deliverCc, calendar, deliverTo);
+        }
+    }
+
+    private async Task<int> PlanSendAsync(HttpClient admin, string[] emails, string[] cc, bool showReceivers)
+    {
+        var res = await admin.PostAsync("/api/mail-plans", ApiFixture.MailForm(new
+        {
+            kind = "Announcement",
+            channel = "Email",
+            draft = false,
+            groupIds = Array.Empty<string>(),
+            emails,
+            cc,
+            sends = new[] { new { id = (int?)null, sendAt = DateTimeOffset.UtcNow.AddDays(1), subject = Subject(), bodyHtml = "<p>Hi</p>" } },
+            sendImmediately = true,
+            showReceivers,
+        }));
+        res.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+        return json.RootElement.GetProperty("sends")[0].GetProperty("id").GetInt32();
+    }
+
+    private async Task<RecordingEmail> DispatchRecordedAsync(int sendId)
+    {
+        using var scope = api.Services.CreateScope();
+        var sp = scope.ServiceProvider;
+        var email = new RecordingEmail(sp);
+        var dispatcher = new MailPlanDispatcher(sp.GetRequiredService<AppDbContext>(), email,
+            sp.GetRequiredService<EmailSender>(), sp.GetRequiredService<MessageDispatcher>(),
+            sp.GetRequiredService<MailPlanAudience>(), sp.GetRequiredService<MailImageOptions>(),
+            sp.GetRequiredKeyedService<EmailFileStore>("outgoing"), sp.GetRequiredService<NotificationService>(),
+            NullLogger<MailPlanDispatcher>.Instance);
+        await dispatcher.DispatchAsync(sendId);
+        return email;
+    }
+
+    [Fact]
+    public async Task A_plan_showing_receivers_lists_them_on_every_message_and_delivers_one_copy_each()
+    {
+        var admin = await api.AdminAsync();
+        var receivers = Enumerable.Range(0, 5).Select(_ => ApiFixture.NewEmail()).ToArray();
+        var cc = Enumerable.Range(0, 150).Select(_ => ApiFixture.NewEmail()).ToArray();
+
+        var email = await DispatchRecordedAsync(await PlanSendAsync(admin, receivers, cc, showReceivers: true));
+
+        // 150 CC + 5 receivers = 2 messages: CC 1-100, then CC 101-150 with the 5 receivers.
+        Assert.Equal(2, email.Sends.Count);
+        Assert.All(email.Sends, s =>
+        {
+            Assert.Equal(receivers, s.To);           // every message shows all receivers in To
+            Assert.Equal(cc, s.Cc);                  // ...and the whole CC list, not just its chunk
+            Assert.Empty(s.Bcc);
+            Assert.NotNull(s.DeliverTo);
+            Assert.True(s.DeliverTo!.Length <= MailPlanDispatcher.BatchSize);
+        });
+        // Each person gets exactly one copy: the delivery lists cover everyone once.
+        var delivered = email.Sends.SelectMany(s => s.DeliverTo!).ToList();
+        Assert.Equal(receivers.Length + cc.Length, delivered.Count);
+        Assert.Equal(receivers.Concat(cc).Order(), delivered.Order());
+    }
+
+    [Fact]
+    public async Task Receivers_stay_hidden_unless_shown_even_with_cc()
+    {
+        var admin = await api.AdminAsync();
+        var receivers = Enumerable.Range(0, 3).Select(_ => ApiFixture.NewEmail()).ToArray();
+        var cc = Enumerable.Range(0, 150).Select(_ => ApiFixture.NewEmail()).ToArray();
+
+        var email = await DispatchRecordedAsync(await PlanSendAsync(admin, receivers, cc, showReceivers: false));
+
+        // CC 1-100, then CC 101-150 with the 3 receivers hidden (BCC); everyone sees the whole CC list.
+        Assert.Equal(2, email.Sends.Count);
+        Assert.All(email.Sends, s =>
+        {
+            Assert.Empty(s.To);
+            Assert.Equal(cc, s.Cc);
+        });
+        Assert.Empty(email.Sends[0].Bcc);
+        Assert.Equal(receivers, email.Sends[1].Bcc);
+        Assert.Equal(receivers.Concat(cc).Order(), email.Sends.SelectMany(s => s.DeliverTo!).Order());
+    }
+
+    [Fact]
     public async Task Plans_show_recorded_recipients_by_channel_only_to_admins()
     {
         var ct = TestContext.Current.CancellationToken;

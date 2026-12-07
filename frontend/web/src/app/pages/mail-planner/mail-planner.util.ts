@@ -6,10 +6,6 @@ export const EMAIL_BODY_MAX = 20_000;
 export const MOBILE_BODY_MAX = 1000;
 export const SUBJECT_MAX = 200;
 export const EVENT_NAME_MAX = 200;
-// Same cap as InviteRequest: at most 200 typed-in addresses per plan.
-export const EXTRA_EMAILS_MAX = 200;
-// Same cap as the server (MailPlansController.MaxCc).
-export const CC_MAX = 50;
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** A typed receiver address, including the server-expanded *@domain form. */

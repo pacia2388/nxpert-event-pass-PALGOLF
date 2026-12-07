@@ -266,6 +266,12 @@ The **Mail Planner** builds mails for a saved list (all users, admins, a chapter
 event registrants) plus typed addresses:
 
 - **`*@company.com`** in the address field expands to that domain's active users.
+- No limit on typed or CC addresses. Email is delivered in messages of at most 100 people each
+  (CC first, then receivers); everyone gets one copy.
+- **Who sees whom:** everyone sees the whole CC list. Receivers are hidden from each other
+  ("Undisclosed recipients") unless **Show receivers to each other** is ticked (top right of **Email
+  addresses**, off by default; hover the **?** for details); then every receiver is listed in **To**, e.g. for a birthday greeting. Leave it off for
+  saved lists and large audiences.
 - Tick people off under **Remove members** to exclude them from the list; exclusions are kept on
   the plan.
 - Each day has its own subject and message. Under **Days & messages**, use **Insert image**

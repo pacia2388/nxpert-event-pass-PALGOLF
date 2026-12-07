@@ -71,8 +71,8 @@ public class MailPlanDispatcher(AppDbContext db, EmailService email, EmailSender
             var template = await LoadTemplateAsync(send, subject, html, images);
 
             // Viber-only plans email the receivers who have no phone number, and (on a retry) those
-            // whose one mobile try failed. CC addresses are shown on every batch but get their
-            // single copy with the first batch that goes out.
+            // whose one mobile try failed. The whole CC list is shown on every batch, but each CC
+            // address gets its single copy with one batch only.
             var queued = false;
             var ccRows = deliveries.Where(d => d.IsCc).ToList();
             var ccList = ccRows.Select(d => d.Email).ToList();
@@ -80,16 +80,22 @@ public class MailPlanDispatcher(AppDbContext db, EmailService email, EmailSender
             var byEmail = deliveries.Where(d => !d.IsCc && d.EmailSentAt is null &&
                 (plan.Channel != MailPlanChannels.Viber || d.Phone is null ||
                     (d.MobileAttemptedAt is not null && d.ViberSentAt is null))).ToList();
-            // At most BatchSize addresses per message (BCC + delivered CC); CC goes first, in its
-            // own chunks when it is larger. Later batches show the CC list without delivering it.
+            // At most BatchSize addresses delivered per message (receivers + CC copies); CC goes
+            // first, in its own chunks when it is larger. Headers may show more than a batch: who
+            // gets each copy is set by deliverTo (the SMTP envelope).
             var total = deliveries.Count;
             var ccToSend = ccRows.Where(d => d.EmailSentAt is null).ToList();
+            // "Show receivers to each other" (e.g. a greeting): receivers are listed in To on every
+            // batch, and each still gets the one copy of their own batch. Off: bulk mail, hidden (BCC).
+            var openTo = plan.ShowReceivers
+                ? deliveries.Where(d => !d.IsCc && !string.IsNullOrWhiteSpace(d.Email)).Select(d => d.Email).ToList()
+                : null;
             foreach (var (batch, ccPending) in MailRecipients.Batches(byEmail, ccToSend, BatchSize))
             {
                 var batchEmails = batch.Select(d => d.Email).ToList();
-                var result = ccPending.Count > 0
-                    ? await email.SendStoredAsync(template, [], ccPending.Select(d => d.Email).ToList(), batchEmails)
-                    : await email.SendStoredAsync(template, [], ccList, batchEmails, deliverCc: false);
+                var result = await email.SendStoredAsync(template, openTo ?? [], ccList,
+                    bcc: openTo is null ? batchEmails : null,
+                    deliverTo: [.. batchEmails, .. ccPending.Select(d => d.Email)]);
                 if (result != DeliveryResult.Sent)
                 {
                     queued = true;

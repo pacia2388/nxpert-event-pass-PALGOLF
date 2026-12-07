@@ -919,6 +919,7 @@ export interface MailPlanDto {
   groupIds: string[];
   emails: string[];
   cc: string[];
+  showReceivers: boolean;
   excludedEmails: string[];
   sendImmediately: boolean;
   sendAt: string | null;
@@ -936,6 +937,7 @@ export interface MailPlanSaveRequest {
   groupIds: string[];
   emails: string[];
   cc: string[];
+  showReceivers?: boolean;
   excludedEmails?: string[];
   sendImmediately?: boolean;
   // id = an existing Scheduled day; bodyHtml is XHTML from the editor.

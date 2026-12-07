@@ -35,12 +35,10 @@ import { MailAttachmentsComponent } from '../../shared/mail-attachments/mail-att
 import { richTextInfo, richTextIsEmpty, toXhtml } from '../../shared/rich-text/rich-text';
 import { MailChannel, MailKind, MailPlan, PlanSend, resolveReceivers } from './mail-planner.model';
 import {
-  CC_MAX,
   CHANNEL_ICONS,
   EMAIL_BODY_MAX,
   isValidRecipient,
   EVENT_NAME_MAX,
-  EXTRA_EMAILS_MAX,
   KIND_ICONS,
   MAIL_CHANNELS,
   MAIL_KINDS,
@@ -147,8 +145,6 @@ export class MailPlanDialogComponent {
   readonly kindIcons = KIND_ICONS;
   readonly channelIcons = CHANNEL_ICONS;
   readonly subjectMax = SUBJECT_MAX;
-  readonly emailsMax = EXTRA_EMAILS_MAX;
-  readonly ccMax = CC_MAX;
   readonly eventMax = EVENT_NAME_MAX;
   readonly weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   readonly groups = this.data.groups;
@@ -208,6 +204,7 @@ export class MailPlanDialogComponent {
   readonly cc = signal<string[]>(this.data.plan?.receivers.cc ?? []);
   readonly excluded = signal<string[]>(this.data.plan?.excluded ?? []);
   readonly sendImmediately = signal(this.data.plan?.sendImmediately ?? false);
+  readonly showReceivers = signal(this.data.plan?.showReceivers ?? false);
   // One attachment set for the whole plan: every day carries the same files, so list each once.
   readonly editingAttachments = signal<MailAttachment[]>(
     uniqueAttachments(this.data.plan?.sends.flatMap((s) => s.attachments ?? []) ?? []),
@@ -517,11 +514,8 @@ export class MailPlanDialogComponent {
     );
     // *@domain becomes the registered people of that domain, each a removable chip.
     for (const pattern of valid.filter(isMailDomainPattern))
-      this.expandDomain(pattern, this.emails, EXTRA_EMAILS_MAX, 'addresses');
-    const plain = valid.filter((e) => !isMailDomainPattern(e));
-    const room = EXTRA_EMAILS_MAX - this.emails().length;
-    if (plain.length > room) this.toast.warning(`Up to ${EXTRA_EMAILS_MAX} addresses per plan.`);
-    this.emails.update((list) => [...list, ...plain.slice(0, Math.max(0, room))]);
+      this.expandDomain(pattern, this.emails);
+    this.emails.update((list) => [...list, ...valid.filter((e) => !isMailDomainPattern(e))]);
     if (invalid.length)
       this.toast.warning(
         `Check ${invalid.length === 1 ? 'this address' : 'these addresses'}: ${invalid.join(', ')}`,
@@ -531,22 +525,14 @@ export class MailPlanDialogComponent {
   }
 
   // Adds the registered people of a *@domain entry; the pattern itself is never saved.
-  private expandDomain(
-    pattern: string,
-    target: WritableSignal<string[]>,
-    max: number,
-    noun: string,
-  ): void {
+  private expandDomain(pattern: string, target: WritableSignal<string[]>): void {
     this.api
       .expandMailDomain(pattern)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (people) => {
           if (!people.length) this.toast.warning(`No registered users at ${pattern.slice(1)}.`);
-          const fresh = people.filter((e) => !target().includes(e));
-          const room = max - target().length;
-          if (fresh.length > room) this.toast.warning(`Up to ${max} ${noun} per plan.`);
-          target.update((list) => [...list, ...fresh.slice(0, Math.max(0, room))]);
+          target.update((list) => [...list, ...people.filter((e) => !list.includes(e))]);
         },
         error: () => this.toast.error(`Could not look up ${pattern.slice(1)}. Try again.`),
       });
@@ -575,12 +561,8 @@ export class MailPlanDialogComponent {
     const valid = [...new Set(parts.filter((e) => !invalid.includes(e)))].filter(
       (e) => !this.cc().includes(e),
     );
-    for (const pattern of valid.filter(isMailDomainPattern))
-      this.expandDomain(pattern, this.cc, CC_MAX, 'CC addresses');
-    const plain = valid.filter((e) => !isMailDomainPattern(e));
-    const room = CC_MAX - this.cc().length;
-    if (plain.length > room) this.toast.warning(`Up to ${CC_MAX} CC addresses per plan.`);
-    this.cc.update((list) => [...list, ...plain.slice(0, Math.max(0, room))]);
+    for (const pattern of valid.filter(isMailDomainPattern)) this.expandDomain(pattern, this.cc);
+    this.cc.update((list) => [...list, ...valid.filter((e) => !isMailDomainPattern(e))]);
     if (invalid.length)
       this.toast.warning(
         `Check ${invalid.length === 1 ? 'this CC address' : 'these CC addresses'}: ${invalid.join(', ')}`,
@@ -693,6 +675,7 @@ export class MailPlanDialogComponent {
       groupIds: this.groupIds(),
       emails: this.emails(),
       cc: this.cc(),
+      showReceivers: this.showReceivers(),
       excludedEmails: this.excluded(),
       sendImmediately: this.sendImmediately(),
       sends: this.entries().map((e) => ({
